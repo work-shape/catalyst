@@ -118,8 +118,9 @@ const connectionOAuthSchema = z.object({
   /** `preregistered` where the settings name the client id the provider issued. */
   registration: z.enum(CONNECTION_OAUTH_REGISTRATIONS),
   /**
-   * The address the provider sends the browser back to. A pre-registered client needs it
-   * entered at the provider. Missing while release config sets no `instance.publicUrl`.
+   * The instance's one redirect URI, which a pre-registered client needs entered at the
+   * provider. A client the instance registered by DCR uses its Connection's own address, which
+   * nobody enters. Missing while release config sets no `instance.publicUrl`.
    */
   redirectUri: z.string().optional(),
   /** The host of the authorization server a registration was made at. */
@@ -437,8 +438,8 @@ export const connectorTypeOffersSchema = z.object({
             ),
             hosts: z.array(z.string()),
             /**
-             * For an OAuth part: the instance's redirect URI for the part's fixed name, to
-             * register at the provider. Missing while release config sets no public address.
+             * For an OAuth part: the instance's one redirect URI, to register at the provider.
+             * Missing while release config sets no public address.
              */
             redirectUri: z.string().optional(),
             /**
@@ -1001,14 +1002,37 @@ export const connectionOperations = {
     errors: ["NOT_FOUND"],
     rateClass: "read"
   }),
-  // One callback per Connection: a code sent back for one Connection is never taken for
-  // another's sign-in.
+  // One callback for the instance: an OAuth app is registered with it once and serves every
+  // Connection that uses it. The state's setup session names the Connection.
   "connections.oauth_complete": defineRegisteredOperation({
     id: "connections.oauth_complete",
     method: "GET",
-    path: "/api/v1/connections/:name/oauth/callback",
+    path: "/api/v1/connections/oauth/callback",
     summary:
       "Where the provider sends the browser back after a sign-in. Answers a redirect to the instance's page, never the code or a token",
+    tag: "Connections",
+    auth: "user",
+    // No scope: who may complete is decided by the state and the person's first-party session,
+    // and a token without a browser session is refused there with its own reason.
+    scope: null,
+    requires: [],
+    effect: "changing",
+    // The query holds a code and a state. The run keeps neither, and no answer.
+    secret: true,
+    query: connectionOAuthCallbackQuerySchema,
+    response: redirect(),
+    errors: ["CONFLICT"],
+    rateClass: "write"
+  }),
+  // A Connection's own callback: a client registered by DCR keeps it, so a code sent back for
+  // one Connection is never taken for another's sign-in. Sign-ins started before the
+  // instance-wide address come back here too.
+  "connections.oauth_complete_connection": defineRegisteredOperation({
+    id: "connections.oauth_complete_connection",
+    method: "GET",
+    path: "/api/v1/connections/:name/oauth/callback",
+    summary:
+      "Where the provider sends the browser back after a sign-in of a client registered by DCR, or of one started before the instance-wide address. Answers a redirect to the instance's page, never the code or a token",
     tag: "Connections",
     auth: "user",
     // No scope: who may complete is decided by the state and the person's first-party session,

@@ -1,6 +1,6 @@
 {
   "name": "@work-shape/catalyst-api-contract",
-  "version": "0.8.0-rc.54",
+  "version": "0.8.0-rc.55",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -46,7 +46,7 @@
   },
   "dependencies": {
     "@work-shape/catalyst-asset-schemas": "workspace:*",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@redocly/openapi-core": "^2.62.1",
