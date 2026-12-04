@@ -8,7 +8,7 @@ export const API_ERROR_MEANINGS: Record<z.infer<typeof appErrorCodeSchema>, stri
   BAD_REQUEST: "The request cannot be read.",
   UNAUTHENTICATED: "No credential was presented, or the credential is not valid.",
   FORBIDDEN:
-    "The caller lacks the scope or the right this operation requires. `details.reason` is `two_factor_setup_required` where the instance requires two-factor sign-in and the person signed in with a password, or the owner of the personal key, has not set it up: every operation but `me.get` is refused until they have.",
+    "The caller lacks the scope or the right this operation requires. `details.reason` is `two_factor_setup_required` where the instance requires two-factor sign-in and the person signed in with a password, or the owner of the personal key, has not set it up: every operation but `me.get` is refused until they have. It is `password_change_required` where the person signed in with a one-time password an admin created: every operation but `me.get` and `me.password.change` is refused until they have set their own.",
   NOT_FOUND:
     "The resource does not exist, is not visible to the caller, or the instance runs without this operation.",
   CONFLICT: "The request conflicts with the current state of the resource.",
@@ -80,6 +80,13 @@ export const BODY_TOO_LARGE_REASON = "body_too_large";
  * key of such an owner gets it too. The interface shows the setup screen on it.
  */
 export const TWO_FACTOR_SETUP_REQUIRED_REASON = "two_factor_setup_required";
+
+/**
+ * `details.reason` of the 403 a person signed in with a password an admin created for them gets
+ * on every operation but `me.get` and `me.password.change`, until they have set their own
+ * (USER-PASSWORD-1). The interface shows the password change on it.
+ */
+export const PASSWORD_CHANGE_REQUIRED_REASON = "password_change_required";
 
 /**
  * `details.reason` of the 400 a server answers for a JSON request body it does not read: one

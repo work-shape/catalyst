@@ -536,6 +536,9 @@ const connectionOwnSecretSetSchema = z.object({
   version: z.number().int().positive()
 });
 
+const connectionInMyChatsWriteSchema = z.object({ inMyChats: z.boolean() });
+const connectionInMyChatsSchema = z.object({ name: z.string(), inMyChats: z.boolean() });
+
 const connectionTestCredentialSetSchema = z.object({
   state: z.literal("set"),
   version: z.number().int().positive()
@@ -645,6 +648,12 @@ export const personalConnectionsSchema = z.object({
        */
       usedBy: z.array(z.string()).optional(),
       /**
+       * The caller's own switch "Use in my chats" (PCONN-FOLLOW), on unless they turned it off.
+       * Off, the Connection's tools are withheld from every run of the caller's chats, also
+       * where an agent lists them; the sign-in stays. Kept across a disconnect and a reconnect.
+       */
+      inMyChats: z.boolean(),
+      /**
        * Only on an MCP server the caller added for themselves (PMCP), which is listed to its
        * owner alone, also while it is switched off: its host, whether it is on, and how many
        * tools its owner accepted.
@@ -653,7 +662,9 @@ export const personalConnectionsSchema = z.object({
         .object({
           host: z.string(),
           enabled: z.boolean(),
-          tools: z.number().int().nonnegative()
+          tools: z.number().int().nonnegative(),
+          /** It is the caller's own mailbox (MBX-P), which takes a password and has no tools to read. */
+          mailbox: z.literal(true).optional()
         })
         .optional(),
       /**
@@ -693,6 +704,29 @@ export const personalConnectionsSchema = z.object({
               })
               .optional(),
             tools: z.array(z.object({ name: z.string(), effect: connectionOperationEffectSchema }))
+          })
+        )
+        .optional()
+    })
+    .optional(),
+  /**
+   * Whether the caller may add their own mailbox over IMAP (MBX-P): as `ownServers.mayAdd`, and
+   * the operator named a mail server one may be on, under
+   * `modules.connections.ownMailboxes.hosts` or as a `public` `imaps` entry of `egress.allow`.
+   */
+  ownMailboxes: z
+    .object({
+      mayAdd: z.boolean(),
+      /**
+       * The operations of a mailbox, listed while the caller may add one: the add dialog's
+       * approval list, each with what it does and whether it reads or changes.
+       */
+      operations: z
+        .array(
+          z.object({
+            name: z.string(),
+            description: z.string(),
+            effect: connectionOperationEffectSchema
           })
         )
         .optional()
@@ -936,6 +970,23 @@ export const connectionOperations = {
     body: connectionOwnSecretWriteSchema,
     response: json(connectionOwnSecretSetSchema),
     errors: ["NOT_FOUND", "CONFLICT", "VALIDATION_FAILED"],
+    rateClass: "write"
+  }),
+  "connections.set_in_my_chats": defineRegisteredOperation({
+    id: "connections.set_in_my_chats",
+    method: "PUT",
+    path: "/api/v1/me/connections/:name/in-my-chats",
+    summary:
+      "Switch one of the caller's personal Connections, or own MCP servers, on or off for every agent in their own chats",
+    tag: "Connections",
+    // A person in their first-party session alone (refused in the route for anything else).
+    auth: "user",
+    scope: "me:write",
+    requires: [],
+    effect: "changing",
+    body: connectionInMyChatsWriteSchema,
+    response: json(connectionInMyChatsSchema),
+    errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
     rateClass: "write"
   }),
   "connections.remove_test_credential": defineRegisteredOperation({

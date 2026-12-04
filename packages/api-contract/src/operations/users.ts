@@ -99,7 +99,7 @@ export const userOperations = {
     method: "POST",
     path: "/api/v1/instance/users/:userId/password",
     summary:
-      "Set a user's password. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
+      "Set a one-time password for a user: they must change it at their next sign-in, and their sessions end. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
     tag: "Users",
     auth: "user",
     scope: "user_admin:write",

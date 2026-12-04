@@ -63,6 +63,12 @@ export interface AgentConfig {
    */
   ownServers?: boolean;
   /**
+   * Which of its person's own connected Connections a run its person starts in their own
+   * private chat is offered, beside the tools it lists (PCONN-FOLLOW): `all` (unset), `none`, or
+   * those named. An agent built for one purpose sets `none` or a list.
+   */
+  personalConnections?: "all" | "none" | string[];
+  /**
    * The other agents this agent may start as subagents with `run_agent`, besides itself, or
    * `"*"` for every agent (CR-3m). Each is started only where the person may use it in the
    * conversation's workspace.

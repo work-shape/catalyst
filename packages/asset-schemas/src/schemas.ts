@@ -2,6 +2,11 @@ import { z } from "zod";
 import { STARTER_ICON_NAMES } from "./starter-icons";
 import { yamlValueIssue } from "./yaml-bounds";
 import {
+  CONNECTION_NAME_MAX_LENGTH,
+  CONNECTION_NAME_PATTERN,
+  PERSONAL_CONNECTIONS_MAX
+} from "./contract-values";
+import {
   REASONING_EFFORTS,
   SKILL_RESOURCE_MEDIA_TYPES,
   SKILL_STARTERS_MAX,
@@ -290,6 +295,20 @@ const agentNameSchema = z
     message: "Agent name must not be '.' or '..'"
   });
 
+/** A list of Connection names, each once, as an agent's `personalConnections` names them. */
+export const personalConnectionNamesSchema = z
+  .array(z.string().max(CONNECTION_NAME_MAX_LENGTH).regex(CONNECTION_NAME_PATTERN))
+  .max(PERSONAL_CONNECTIONS_MAX)
+  .refine((names) => new Set(names).size === names.length, {
+    message: "A Connection is named once"
+  });
+
+/** An agent's `personalConnections` (PCONN-FOLLOW). */
+export const agentPersonalConnectionsSchema = z.union([
+  z.enum(["all", "none"]),
+  personalConnectionNamesSchema
+]);
+
 export const agentConfigSchema = z.object({
   name: agentNameSchema,
   displayName: localizedStringSchema,
@@ -316,6 +335,12 @@ export const agentConfigSchema = z.object({
    * servers that person added for themselves (PMCP-4). Unset is on.
    */
   ownServers: z.boolean().optional(),
+  /**
+   * Which of its person's own connected Connections a run its person starts in their own
+   * private chat is offered (PCONN-FOLLOW): `all` (unset), `none`, or those named. A tool the
+   * agent lists is offered as before.
+   */
+  personalConnections: agentPersonalConnectionsSchema.optional(),
   /**
    * The agents this agent may start as subagents through `run_agent`, beside itself, or `"*"`
    * for every agent the person may use (CR-3m). Only an agent whose `toolNames` lists

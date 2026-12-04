@@ -93,7 +93,12 @@ export const apiUserSchema = z.object({
    * Two-factor sign-in of a person signed in with a password (TWO-FACTOR-1): whether the instance
    * requires it and whether the person has set it up. Left out for every other way in.
    */
-  twoFactor: z.object({ required: z.boolean(), enrolled: z.boolean() }).optional()
+  twoFactor: z.object({ required: z.boolean(), enrolled: z.boolean() }).optional(),
+  /**
+   * Set while the person's password is one an admin created for them (USER-PASSWORD-1): they
+   * change it with `me.password.change` before any other call is answered.
+   */
+  passwordChangeRequired: z.literal(true).optional()
 });
 
 export const issueSessionTokenRequestSchema = z.object({
