@@ -179,8 +179,6 @@ type OperationMethods<Operations extends OperationCatalog> = MethodTree<
   keyof Operations & string
 >;
 
-export type ApiOperationMethods = OperationMethods<Catalog>;
-
 /** The client of the given operations: one method each, and what every client has. */
 export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods<Operations> & {
   /** Whether the browser itself may fetch a file by URL, which only a session cookie allows. */

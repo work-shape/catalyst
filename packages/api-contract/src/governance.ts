@@ -41,11 +41,13 @@ export const auditEventSchema = z.object({
 export const auditActivityActorSchema = z.object({
   kind: z.enum(AUDIT_ACTOR_KINDS),
   label: z.string(),
+  /** Set when an assistant or service acted on behalf of a person. */
   onBehalfOf: z.string().optional(),
   roles: z.array(z.string()).optional()
 });
 
 export const auditActivityTargetSchema = z.object({
+  /** conversation, user, tool, command, workspace, document and others. */
   kind: z.string(),
   id: z.string(),
   /** The title or name its reader may read; absent where they may not read it. */

@@ -392,7 +392,6 @@ export const OPERATION_RUN_DECISION_MODES = [
   "approved",
   "declined"
 ] as const;
-export type OperationRunDecisionMode = (typeof OPERATION_RUN_DECISION_MODES)[number];
 
 export const OPERATION_RUN_DECISION_REASONS = [
   "inherited_approval_not_applied",
@@ -413,7 +412,6 @@ export const OPERATION_DENIAL_REASONS = [
   // An owner-bound right of a person's own MCP server, and the caller is not its owner (PMCP).
   "not_owner"
 ] as const;
-export type OperationDenialReason = (typeof OPERATION_DENIAL_REASONS)[number];
 
 export const APPROVAL_REQUEST_STATUSES = [
   "pending",
@@ -427,7 +425,6 @@ export const APPROVAL_REQUEST_STATUSES = [
 export type ApprovalRequestStatus = (typeof APPROVAL_REQUEST_STATUSES)[number];
 
 export const APPROVAL_CHECK_STATUSES = ["passed", "warned", "blocked"] as const;
-export type ApprovalCheckStatus = (typeof APPROVAL_CHECK_STATUSES)[number];
 
 export const APPROVAL_EXECUTIONS = [
   "queued",
@@ -455,10 +452,8 @@ export const APP_MODES = ["published", "draft"] as const;
 export type AppMode = (typeof APP_MODES)[number];
 
 export const ASSET_NAME_REFUSAL_REASONS = ["name_invalid", "name_taken"] as const;
-export type AssetNameRefusalReason = (typeof ASSET_NAME_REFUSAL_REASONS)[number];
 
 export const ASSET_SYNC_CHANGE_TYPES = ["put", "delete"] as const;
-export type AssetSyncChangeType = (typeof ASSET_SYNC_CHANGE_TYPES)[number];
 
 export const ASSET_LIFECYCLES = ["active", "draft_published"] as const;
 export type AssetLifecycle = (typeof ASSET_LIFECYCLES)[number];
@@ -470,7 +465,6 @@ export const CONFIG_ASSET_KINDS = ["agent", "skill"] as const;
 export type ConfigAssetKind = (typeof CONFIG_ASSET_KINDS)[number];
 
 export const CONFIG_ASSET_CHANGE_OPERATIONS = ["create", "update", "delete", "revert"] as const;
-export type ConfigAssetChangeOperation = (typeof CONFIG_ASSET_CHANGE_OPERATIONS)[number];
 
 /**
  * Where an asset is offered: every workspace, the selected ones, or every workspace except the
@@ -504,10 +498,8 @@ export const AGENT_EDITABLE_FIELDS = [
 export type AgentEditableField = (typeof AGENT_EDITABLE_FIELDS)[number];
 
 export const ASSET_REPO_BUNDLE_KINDS = ["full", "incremental"] as const;
-export type AssetRepoBundleKind = (typeof ASSET_REPO_BUNDLE_KINDS)[number];
 
 export const WORKSPACE_FILE_KINDS = ["page", "upload", "generated_file"] as const;
-export type WorkspaceFileKind = (typeof WORKSPACE_FILE_KINDS)[number];
 
 export const WORKSPACE_VISIBILITIES = ["discoverable", "private"] as const;
 export type WorkspaceVisibility = (typeof WORKSPACE_VISIBILITIES)[number];
@@ -541,7 +533,6 @@ export const COLLABORATION_WORKSPACE_KINDS = ["personal", "shared"] as const;
 export type CollaborationWorkspaceKind = (typeof COLLABORATION_WORKSPACE_KINDS)[number];
 
 export const WORKSPACE_ACCESS_STATES = ["member", "request_pending", "can_request"] as const;
-export type WorkspaceAccessState = (typeof WORKSPACE_ACCESS_STATES)[number];
 
 /** The two bundles a member of a Shared Workspace holds one by one (AP-3). */
 export const WORKSPACE_BUNDLES = ["builder", "publisher"] as const;
@@ -567,10 +558,8 @@ export const GRANT_REQUEST_STALE_REASONS = [
 export type GrantRequestStaleReason = (typeof GRANT_REQUEST_STALE_REASONS)[number];
 
 export const DELETION_STATES = ["deleting", "deleted"] as const;
-export type DeletionState = (typeof DELETION_STATES)[number];
 
 export const WORKSPACE_SECTIONS = ["agents", "apps"] as const;
-export type WorkspaceSection = (typeof WORKSPACE_SECTIONS)[number];
 
 export const MODEL_USAGE_TIERS = [
   "very_low",
@@ -597,16 +586,12 @@ export const TOOL_GROUPS = [
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 export const INFRASTRUCTURE_SECRET_STATES = ["set", "missing"] as const;
-export type InfrastructureSecretState = (typeof INFRASTRUCTURE_SECRET_STATES)[number];
 
 export const INFRASTRUCTURE_WITHHELD_FIELDS = ["endpointHost", "bucket"] as const;
-export type InfrastructureWithheldField = (typeof INFRASTRUCTURE_WITHHELD_FIELDS)[number];
 
 export const OPENAI_COMPATIBLE_APIS = ["chat_completions", "responses"] as const;
-export type OpenaiCompatibleApi = (typeof OPENAI_COMPATIBLE_APIS)[number];
 
 export const MODEL_PROVIDER_AUTH_MODES = ["bearer", "api-key"] as const;
-export type ModelProviderAuthMode = (typeof MODEL_PROVIDER_AUTH_MODES)[number];
 
 export const CONVERSATION_VISIBILITIES = ["workspace", "private"] as const;
 /** A conversation a person has, or the run thread of a Child Agent Run. */
@@ -647,10 +632,8 @@ export const CONVERSATION_ATTACHMENT_STATUSES = [
 export type ConversationAttachmentStatus = (typeof CONVERSATION_ATTACHMENT_STATUSES)[number];
 
 export const ATTACHMENT_CREATE_OUTCOMES = ["created", "already_available"] as const;
-export type AttachmentCreateOutcome = (typeof ATTACHMENT_CREATE_OUTCOMES)[number];
 
 export const STRUCTURED_DATA_REVIEW_REASONS = ["uncertain", "conflicting"] as const;
-export type StructuredDataReviewReason = (typeof STRUCTURED_DATA_REVIEW_REASONS)[number];
 
 /** Queued: sent as the next turn. Steer: taken in by the author's own running turn (FU-2). */
 export const FOLLOW_UP_MODES = ["queue", "steer"] as const;
@@ -700,7 +683,6 @@ export const TOOL_CALL_STATES = [
   "output_available",
   "output_error"
 ] as const;
-export type ToolCallState = (typeof TOOL_CALL_STATES)[number];
 
 export const SUPPORTED_IMAGE_MIME_TYPES = [
   "image/png",
@@ -740,10 +722,8 @@ export const JOB_STATUSES = [
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export const AUDIT_ACTOR_KINDS = ["user", "assistant", "service", "system"] as const;
-export type AuditActorKind = (typeof AUDIT_ACTOR_KINDS)[number];
 
 export const AUDIT_TIERS = ["governance", "workflow", "runtime", "telemetry"] as const;
-export type AuditTier = (typeof AUDIT_TIERS)[number];
 
 export const AUDIT_OUTCOMES = ["success", "failed", "denied", "warning"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
@@ -755,7 +735,6 @@ export const MODEL_USAGE_SOURCES = ["provider_reported", "not_reported", "estima
 export type ModelUsageSource = (typeof MODEL_USAGE_SOURCES)[number];
 
 export const USAGE_COST_STATUSES = ["settled", "incomplete", "unpriced"] as const;
-export type UsageCostStatus = (typeof USAGE_COST_STATUSES)[number];
 
 export const CONNECTION_OPERATION_STATUSES = [
   "ready",
@@ -827,6 +806,9 @@ export const CONNECTION_PROPOSAL_BINDING_STATES = [
   "not_connected"
 ] as const;
 export type ConnectionProposalBindingState = (typeof CONNECTION_PROPOSAL_BINDING_STATES)[number];
+/** How a Connection that is no OAuth sign-in takes the person's secret (CHAT-CONN-3). */
+export const CONNECTABLE_SIGN_INS = ["password", "token"] as const;
+export type ConnectableSignIn = (typeof CONNECTABLE_SIGN_INS)[number];
 
 /** What a refused call of a personal Connection needs of its person: a first or a new sign-in. */
 export const CONNECTION_SIGN_IN_NEEDS = ["not_connected", "needs_reconnect"] as const;
@@ -851,7 +833,6 @@ export const CONNECTION_ORIGINS = ["release", "runtime"] as const;
 export type ConnectionOrigin = (typeof CONNECTION_ORIGINS)[number];
 
 export const CONNECTION_NETWORKS = ["public", "private"] as const;
-export type ConnectionNetwork = (typeof CONNECTION_NETWORKS)[number];
 
 export const DATA_STORE_SCALAR_TYPES = [
   "text",
@@ -883,7 +864,6 @@ export const DATA_STORE_STATUSES = ["provisioning", "ready", "retired"] as const
 export type DataStoreStatus = (typeof DATA_STORE_STATUSES)[number];
 
 export const DATA_STORE_MIGRATION_OUTCOMES = ["none", "pending", "applied", "failed"] as const;
-export type DataStoreMigrationOutcome = (typeof DATA_STORE_MIGRATION_OUTCOMES)[number];
 
 /**
  * `unchecked` until the first check; `preparing` while the store a Knowledge Base of documents
@@ -1013,7 +993,6 @@ export const KNOWLEDGE_SOURCE_ITEM_FAILURE_CODES = [
   "knowledge_file_over_limit",
   "knowledge_file_format_unsupported"
 ] as const satisfies readonly (KnowledgeSourceFailureCode | KnowledgeDocumentFailureCode)[];
-export type KnowledgeSourceItemFailureCode = (typeof KNOWLEDGE_SOURCE_ITEM_FAILURE_CODES)[number];
 
 /**
  * The state of an item of a synced source as the sync keeps it. It ends at `fetched`: from
@@ -1025,7 +1004,6 @@ export const KNOWLEDGE_SOURCE_ITEM_STATES = [
   "failed",
   "withdrawn"
 ] as const;
-export type KnowledgeSourceItemState = (typeof KNOWLEDGE_SOURCE_ITEM_STATES)[number];
 
 /**
  * How a sync of a source walks it: `initial` and `full` list every item below its folders,
@@ -1033,10 +1011,8 @@ export type KnowledgeSourceItemState = (typeof KNOWLEDGE_SOURCE_ITEM_STATES)[num
  * of `knowledge.<id>.ingest` from a Workflow into its Workflow-fed source.
  */
 export const KNOWLEDGE_SYNC_MODES = ["initial", "changes", "full", "ingest"] as const;
-export type KnowledgeSyncMode = (typeof KNOWLEDGE_SYNC_MODES)[number];
 
 export const KNOWLEDGE_SYNC_RUN_STATES = ["running", "done", "failed", "superseded"] as const;
-export type KnowledgeSyncRunState = (typeof KNOWLEDGE_SYNC_RUN_STATES)[number];
 
 /** What a sync run counts, in this order wherever it shows them. */
 export const KNOWLEDGE_SYNC_COUNTS = [
@@ -1063,7 +1039,6 @@ export const DATABASE_RELATION_TYPES = [
   "materialized_view",
   "foreign_table"
 ] as const;
-export type DatabaseRelationType = (typeof DATABASE_RELATION_TYPES)[number];
 
 export const WORKFLOW_RUN_STATUSES = [
   "continued",
@@ -1100,7 +1075,6 @@ export type WorkflowStepType = (typeof WORKFLOW_STEP_TYPES)[number];
 export const WORKFLOW_EXECUTED_STEP_TYPES = [...WORKFLOW_STEP_TYPES] as const;
 
 export const WORKFLOW_RESERVED_STEP_TYPES = [] as const;
-export type WorkflowReservedStepType = (typeof WORKFLOW_RESERVED_STEP_TYPES)[number];
 
 /**
  * The bounds of a `webhook` trigger. A request is at most `maxBodyBytes`, its timestamp at most
@@ -1167,16 +1141,13 @@ export const PRINCIPAL_HOLDER_KINDS = [
   "user",
   "service_principal"
 ] as const satisfies readonly GrantHolderKind[];
-export type PrincipalHolderKind = (typeof PRINCIPAL_HOLDER_KINDS)[number];
 
 export const ASSET_OWNER_KINDS = [
   "instance",
   "workspace"
 ] as const satisfies readonly GrantScopeKind[];
-export type AssetOwnerKind = (typeof ASSET_OWNER_KINDS)[number];
 
 export const READING_POLICY_VALUES = ["allow", "deny"] as const satisfies readonly PolicyValue[];
-export type ReadingPolicyValue = (typeof READING_POLICY_VALUES)[number];
 
 /** Who locked "Always allow": the release config, which no screen lifts, or an instance admin. */
 export const ALWAYS_ALLOW_LOCK_SOURCES = ["release", "instance"] as const;
@@ -1201,13 +1172,11 @@ export const APP_ACTION_CALL_STATUSES = [
   "done",
   "pending_approval"
 ] as const satisfies readonly OperationRunStatus[];
-export type AppActionCallStatus = (typeof APP_ACTION_CALL_STATUSES)[number];
 
 export const OPERATIONS_AUDIENCES = [
   "workflow",
   "app"
 ] as const satisfies readonly OperationOriginKind[];
-export type OperationsAudience = (typeof OPERATIONS_AUDIENCES)[number];
 
 export const DECIDED_APPROVAL_REQUEST_STATUSES = [
   "approved",
@@ -1217,7 +1186,6 @@ export const DECIDED_APPROVAL_REQUEST_STATUSES = [
   "withdrawn",
   "reverted"
 ] as const satisfies readonly ApprovalRequestStatus[];
-export type DecidedApprovalRequestStatus = (typeof DECIDED_APPROVAL_REQUEST_STATUSES)[number];
 
 export const ENDED_APPROVAL_EXECUTIONS = [
   "done",
@@ -1227,7 +1195,6 @@ export const ENDED_APPROVAL_EXECUTIONS = [
   "expired",
   "held"
 ] as const satisfies readonly ApprovalExecution[];
-export type EndedApprovalExecution = (typeof ENDED_APPROVAL_EXECUTIONS)[number];
 
 export const GUARDRAIL_HIT_OUTCOMES = [
   "warn",
@@ -1240,7 +1207,6 @@ export const APPROVAL_CHECK_FAILURE_OUTCOMES = [
   "warn",
   "block"
 ] as const satisfies readonly GuardrailOutcome[];
-export type ApprovalCheckFailureOutcome = (typeof APPROVAL_CHECK_FAILURE_OUTCOMES)[number];
 
 export const THEME_MODES = ["light", "dark"] as const satisfies readonly ThemeModePreference[];
 export type ThemeMode = (typeof THEME_MODES)[number];
@@ -1255,7 +1221,6 @@ export const MESSAGE_FINISH_STATUSES = [
   "completed",
   "cancelled"
 ] as const satisfies readonly AgentRunStatus[];
-export type MessageFinishStatus = (typeof MESSAGE_FINISH_STATUSES)[number];
 
 /**
  * Why a run went on with its binding's fallback, as the person reads it: the model was
@@ -1279,20 +1244,16 @@ export const ACTIVE_AGENT_RUN_STATUSES = [
   "waiting_for_subagents",
   "cancelling"
 ] as const satisfies readonly AgentRunStatus[];
-export type ActiveAgentRunStatus = (typeof ACTIVE_AGENT_RUN_STATUSES)[number];
 
 export const ARTIFACT_PREVIEW_IMAGE_MIME_TYPES = [
   "image/png",
   "image/jpeg",
   "image/webp"
 ] as const satisfies readonly SupportedImageMimeType[];
-export type ArtifactPreviewImageMimeType = (typeof ARTIFACT_PREVIEW_IMAGE_MIME_TYPES)[number];
 
 export const LIVE_JOB_STATUSES = ["queued", "running"] as const satisfies readonly JobStatus[];
-export type LiveJobStatus = (typeof LIVE_JOB_STATUSES)[number];
 
 export const FAILED_JOB_STATUSES = ["failed", "dead"] as const satisfies readonly JobStatus[];
-export type FailedJobStatus = (typeof FAILED_JOB_STATUSES)[number];
 
 export const AUDIT_EVENT_STATUSES = [
   "success",
@@ -1305,14 +1266,12 @@ export const LISTED_DATA_STORE_STATUSES = [
   "provisioning",
   "ready"
 ] as const satisfies readonly DataStoreStatus[];
-export type ListedDataStoreStatus = (typeof LISTED_DATA_STORE_STATUSES)[number];
 
 export const KNOWLEDGE_CHECK_STATUSES = [
   "preparing",
   "ok",
   "needs_attention"
 ] as const satisfies readonly KnowledgeBaseStatus[];
-export type KnowledgeCheckStatus = (typeof KNOWLEDGE_CHECK_STATUSES)[number];
 
 export const WORKFLOW_STEP_RUN_STATUSES = [
   "queued",
@@ -1331,7 +1290,6 @@ export const WORKFLOW_ENDED_STATUSES = [
   "cancelled",
   "limit_reached"
 ] as const satisfies readonly WorkflowRunStatus[];
-export type WorkflowEndedStatus = (typeof WORKFLOW_ENDED_STATUSES)[number];
 
 /** A released Managed File keeps its identity; original bytes live at the synced source. */
 export const MANAGED_FILE_STATUSES = ["available", "released", "deleted"] as const;

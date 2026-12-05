@@ -408,5 +408,3 @@ export const workflowConfigSchema = z.strictObject({
   }),
   files: z.array(z.strictObject({ path: z.string(), content: z.string() })).optional()
 });
-
-export type WorkflowAssetConfig = z.infer<typeof workflowConfigSchema>;

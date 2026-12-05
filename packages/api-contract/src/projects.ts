@@ -240,9 +240,12 @@ export const projectFileSchema = z.object({
 });
 
 export const projectFileLimitsSchema = z.object({
+  /** Files a project holds at most; a deleted file does not count. */
   maxFiles: z.number().int().positive(),
   maxFileBytes: z.number().int().positive(),
+  /** Bytes of a project with every kept version counted, each stored object once. */
   maxProjectBytes: z.number().int().positive(),
+  /** Versions kept per file; the next one removes the oldest. */
   versionsPerFile: z.number().int().positive()
 });
 

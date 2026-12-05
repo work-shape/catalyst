@@ -416,7 +416,6 @@ export const workflowSummarySchema = z.object({
 export type WorkflowSummaryResource = z.infer<typeof workflowSummarySchema>;
 export type WorkflowRunResource = z.infer<typeof workflowRunSchema>;
 export type WorkflowStepRunResource = z.infer<typeof workflowStepRunSchema>;
-export type StartWorkflowRunRequest = z.infer<typeof startWorkflowRunRequestSchema>;
 
 // Each is an operation of the registry. None names its right in `requires`: the right is the
 // Workflow's own (`workflow.use`, `workflow.read`, `workflow.write`) and is decided on the

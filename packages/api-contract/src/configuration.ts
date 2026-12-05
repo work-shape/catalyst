@@ -29,6 +29,7 @@ export const reasoningEffortSchema = z.enum(REASONING_EFFORTS);
  */
 export const userModelPreferenceSchema = z.object({
   modelBindingId: z.string().min(1).optional(),
+  /** Effort picks by the binding id of the model each was made for. */
   reasoningEfforts: z.record(z.string().min(1), reasoningEffortSchema)
 });
 export const modelUsageTierSchema = z.enum(MODEL_USAGE_TIERS);
@@ -296,7 +297,12 @@ export const configAssetKindSchema = z.enum(CONFIG_ASSET_KINDS);
 
 export const agentAvailabilitySchema = z.object({
   mode: z.enum(AGENT_AVAILABILITY_MODES),
+  /** With `selected` and `all_except`: whether the agent is available in Personal Workspaces. */
   personalWorkspaces: z.boolean(),
+  /**
+   * With `selected`: the Shared Workspaces the agent is available in. With `all_except`: the
+   * Shared Workspaces it is not available in; every other one, also one made later, offers it.
+   */
   collaborationWorkspaceIds: z.array(z.string())
 });
 

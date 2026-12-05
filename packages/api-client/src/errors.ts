@@ -1,14 +1,22 @@
 import {
-  appErrorCodeSchema,
+  apiErrorResponseSchema,
   rateLimitedDetailsSchema,
   type ApiErrorCode
 } from "@work-shape/catalyst-api-contract";
 import { z } from "zod";
 
 /**
+ * The `details` a refusal names, such as its reason, the right it lacks or the run it recorded.
+ * They differ by refusal and the body is untrusted, so each value is checked where it is read.
+ */
+export type ApiErrorDetails = Readonly<Record<string, unknown>>;
+
+/**
  * Every way a call can fail once its input was accepted. `status` is the HTTP status, or 0 when
  * no response arrived. `payload` is what the server sent with a refusal; when the request never
- * got an answer or the answer could not be read, it is the underlying failure.
+ * got an answer or the answer could not be read, it is the underlying failure. The fields of a
+ * refusal's error envelope are read from it once, each on its own: a field the contract refuses
+ * is left out and hides none of the others.
  */
 export class ApiError extends Error {
   readonly status: number;
@@ -17,6 +25,10 @@ export class ApiError extends Error {
   readonly code?: ApiErrorCode;
   readonly payload: unknown;
   readonly correlationId?: string;
+  /** The refusal's `details`, where it sent them as an object. */
+  readonly details?: ApiErrorDetails;
+  /** `details.reason`: the refusal's stable reason where it names one, such as `user_disabled`. */
+  readonly reason?: string;
   /** How long a caller over a rate limit has to wait, from a 429 `RATE_LIMITED` answer. */
   readonly retryAfterSeconds?: number;
 
@@ -24,10 +36,14 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.status = status;
-    this.code = readApiErrorCode(payload);
     this.payload = payload;
-    this.correlationId = readCorrelationId(payload);
-    this.retryAfterSeconds = readRetryAfterSeconds(payload);
+    const refusal = readRefusal(payload);
+    this.code = refusal.code;
+    this.correlationId = refusal.correlationId;
+    this.details = refusal.details;
+    this.reason = typeof refusal.details?.reason === "string" ? refusal.details.reason : undefined;
+    this.retryAfterSeconds = rateLimitedDetailsSchema.safeParse(refusal.details).data
+      ?.retryAfterSeconds;
   }
 }
 
@@ -42,7 +58,7 @@ export function transportError(cause: unknown): ApiError {
 export async function refusalError(response: Response): Promise<ApiError> {
   const text = await response.text().catch(() => "");
   const payload = parseJsonOrText(text);
-  return new ApiError(response.status, readErrorMessage(payload) ?? REQUEST_FAILED, payload);
+  return new ApiError(response.status, readRefusal(payload).message ?? REQUEST_FAILED, payload);
 }
 
 /** The server answered a success whose body cannot be read as JSON. */
@@ -75,38 +91,25 @@ function parseJsonOrText(text: string): unknown {
   }
 }
 
-function readErrorEnvelope(payload: unknown): object | undefined {
-  if (!payload || typeof payload !== "object" || !("error" in payload)) return undefined;
-  const error = payload.error;
-  return error && typeof error === "object" ? error : undefined;
-}
+const errorFields = apiErrorResponseSchema.shape.error.shape;
+const envelopeSchema = z.object({ error: z.record(z.string(), z.unknown()) });
+const detailsSchema = z.record(z.string(), z.unknown());
 
-function readErrorMessage(payload: unknown): string | undefined {
-  const error = readErrorEnvelope(payload);
-  return error && "message" in error && typeof error.message === "string"
-    ? error.message
-    : undefined;
-}
-
-function readApiErrorCode(payload: unknown): ApiErrorCode | undefined {
-  const error = readErrorEnvelope(payload);
-  if (!error || !("code" in error)) return undefined;
-  const parsed = appErrorCodeSchema.safeParse(error.code);
-  return parsed.success ? parsed.data : undefined;
-}
-
-function readCorrelationId(payload: unknown): string | undefined {
-  const error = readErrorEnvelope(payload);
-  return error && "correlationId" in error && typeof error.correlationId === "string"
-    ? error.correlationId
-    : undefined;
-}
-
-function readRetryAfterSeconds(payload: unknown): number | undefined {
-  const parsed = z
-    .object({ error: z.object({ details: rateLimitedDetailsSchema }) })
-    .safeParse(payload);
-  return parsed.success ? parsed.data.error.details.retryAfterSeconds : undefined;
+/** The fields of an error envelope, each as the contract types it, or left out. */
+function readRefusal(payload: unknown): {
+  code?: ApiErrorCode;
+  message?: string;
+  correlationId?: string;
+  details?: ApiErrorDetails;
+} {
+  const error = envelopeSchema.safeParse(payload).data?.error;
+  if (!error) return {};
+  return {
+    code: errorFields.code.safeParse(error.code).data,
+    message: errorFields.message.safeParse(error.message).data,
+    correlationId: errorFields.correlationId.safeParse(error.correlationId).data,
+    details: detailsSchema.safeParse(error.details).data
+  };
 }
 
 /** Add diagnostics without retaining the response text, query parameters or credentials. */

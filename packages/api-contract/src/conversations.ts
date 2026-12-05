@@ -55,6 +55,7 @@ export const conversationCreationTargetSchema = z.literal("instance");
 /** A member a private chat's creator named, as every reader of the chat sees them. */
 export const conversationPersonSchema = z.object({
   userId: z.string(),
+  /** The person's name as the instance holds it now, for the chat's other readers. */
   displayLabel: z.string(),
   addedAt: timestampSchema,
   /**
@@ -133,8 +134,11 @@ export const shareCandidatesQuerySchema = z.object({
 export const conversationShareCandidateSchema = z.object({
   userId: z.string(),
   displayLabel: z.string(),
+  /** Only where the search typed the start of it, or to tell two of the same name apart. */
   email: z.string().optional(),
+  /** Named on the chat already: shown, never named again. The creator is never offered. */
   hasAccess: z.boolean(),
+  /** A member of the chat's workspace; one who is not would read this chat alone. */
   member: z.boolean()
 });
 
@@ -176,7 +180,9 @@ export const storedModelContextSnapshotSchema = z.object({
 
 const storedModelFallbackBindingSchema = z.object({
   bindingId: z.string(),
+  /** The model id the binding asks for: what the line shows, tidied, where it has no label. */
   model: z.string(),
+  /** The name release config gives the model. */
   label: z.string().optional()
 });
 
@@ -301,8 +307,12 @@ export const approvalDecisionMessageMetadataSchema = z.object({
   decidedAt: timestampSchema,
   summary: z.string(),
   comment: z.string().optional(),
+  /** User id of the requester. Absent on decisions stored before it was recorded. */
   requestedBy: z.string().optional(),
-  /** What became of an approved change that ran after the decision. */
+  /**
+   * What became of an approved change that ran after the decision. Absent where the change
+   * was applied with the decision.
+   */
   execution: z.enum(ENDED_APPROVAL_EXECUTIONS).optional()
 });
 
@@ -772,9 +782,19 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     operationRunId: z.string(),
     operationId: z.string(),
     mode: toolDecisionModeSchema,
+    /** Human target title supplied by the operation, separate from the executable input. */
     targetTitle: z.string().optional(),
+    /** The frozen input as the person is shown it. */
     inputPreview: z.unknown(),
+    /**
+     * What the operation's own simulation of the call answered, where it has one: `mail.send`
+     * the mail as it would go out, rendered, with its sender and recipients. Shown, never run.
+     */
     simulation: z.unknown().optional(),
+    /**
+     * The card offers "Always allow": the admin permits it for the operation, and once the
+     * person sets it nothing else holds the call (OP-6).
+     */
     alwaysAllow: z.literal(true).optional(),
     /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
     guardrails: z.array(guardrailAnswerRefSchema).optional(),
@@ -788,7 +808,9 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     toolCallId: z.string(),
     operationRunId: z.string(),
     outcome: z.enum(TOOL_DECISION_OUTCOMES),
+    /** The id of the person who decided, where a person did. */
     decidedBy: z.string().optional(),
+    /** The reason a person gave for a decline. */
     reason: z.string().optional()
   }),
   z.object({
@@ -797,6 +819,7 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     sequence: z.number(),
     createdAt: timestampSchema,
     toolCallId: z.string(),
+    /** The subagent's run; the event's own `runId` is the parent's. */
     subagentRunId: z.string(),
     threadId: z.string(),
     agent: z.string(),
@@ -871,6 +894,7 @@ export const agentRunSchema = z.object({
 export const activeRunSummarySchema = z.object({
   id: z.string(),
   conversationId: z.string(),
+  /** Who asked and which request it answers; absent on older snapshots. */
   ownerUserId: z.string().optional(),
   inputMessageId: z.string().optional(),
   agentName: z.string(),
@@ -889,6 +913,7 @@ const toolConnectionSignInRequestSchema = z.object({
     catalogue: z.object({ entry: z.string(), part: z.string() }).optional()
   }),
   state: z.enum(CONNECTION_SIGN_IN_NEEDS),
+  /** The agent whose call was refused: the person's word that they connected goes to it. */
   agentName: z.string().optional()
 });
 
@@ -955,6 +980,7 @@ export const agentRunProjectionPartSchema = z.discriminatedUnion("type", [
 
 export const agentRunProjectionSchema = z.object({
   runId: z.string(),
+  /** Who asked and which request it answers; absent on older snapshots. */
   ownerUserId: z.string().optional(),
   inputMessageId: z.string().optional(),
   lastSequence: z.number().int().nonnegative(),
@@ -1050,6 +1076,7 @@ export const conversationFollowUpSchema = z.object({
   clientInstanceId: z.string(),
   conversationId: z.string(),
   authorUserId: z.string(),
+  /** Read when shown, of an active author with current access; never stored in run events. */
   authorDisplayLabel: z.string().optional(),
   text: z.string(),
   mode: z.enum(FOLLOW_UP_MODES),

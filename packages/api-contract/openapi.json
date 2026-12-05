@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Workshape Catalyst API",
-    "version": "0.8.0-rc.56",
-    "description": "Every operation under `/api/v1` of release 0.8.0-rc.56, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
+    "version": "0.8.0-rc.57",
+    "description": "Every operation under `/api/v1` of release 0.8.0-rc.57, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
   },
   "servers": [
     {
@@ -32373,6 +32373,9 @@
                               "mailbox": {
                                 "type": "boolean",
                                 "const": true
+                              },
+                              "server": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -32556,6 +32559,43 @@
                       "type": "object",
                       "properties": {
                         "mayAdd": {
+                          "type": "boolean"
+                        },
+                        "servers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "host": {
+                                "type": "string"
+                              },
+                              "port": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "usernameHint": {
+                                "type": "string"
+                              },
+                              "username": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "label",
+                              "host",
+                              "port"
+                            ]
+                          }
+                        },
+                        "otherServers": {
                           "type": "boolean"
                         },
                         "operations": {

@@ -63,5 +63,4 @@ export const PROJECT_CHOICE_REFUSALS = ["own_in_shared_project", "not_everyone_m
  * The name the server makes of a title: lowercase words joined by hyphens, then a hyphen and a
  * random suffix. A person never types it, and it never changes.
  */
-export const PROJECT_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const PROJECT_NAME_MAX_LENGTH = 64;

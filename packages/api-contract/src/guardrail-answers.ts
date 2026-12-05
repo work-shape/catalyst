@@ -21,9 +21,12 @@ export const guardrailAnswerRefSchema = z.object({
   name: z.string(),
   title: z.string(),
   outcome: z.enum(GUARDRAIL_OUTCOMES),
+  /** The reason in plain language, where it gave one. */
   reason: z.string().optional(),
   origin: z.enum(GUARDRAIL_ANSWER_ORIGINS),
+  /** The guardrail's owner, for an `asset` answer. */
   scope: guardrailScopeSchema.optional(),
+  /** The published revision that answered, for an `asset` answer. */
   revision: z.number().int().positive().optional(),
   /** A `require_approval` answered as a block, because the action could not wait. */
   approvalCannotWait: z.literal(true).optional()

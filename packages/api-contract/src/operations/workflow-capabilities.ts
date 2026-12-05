@@ -53,8 +53,6 @@ export const workflowCapabilitiesSchema = z.object({
   notOffered: z.array(z.object({ id: z.string(), text: z.string() }))
 });
 
-export type WorkflowCapabilitiesView = z.infer<typeof workflowCapabilitiesSchema>;
-
 export const workflowCapabilitiesOperations = {
   "workflows.capabilities": defineRegisteredOperation({
     id: "workflows.capabilities",

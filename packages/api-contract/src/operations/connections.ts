@@ -607,11 +607,8 @@ export type ConnectionSecretState = z.infer<typeof connectionSecretStateSchema>;
 export type ConnectionDiscoveredTool = z.infer<typeof connectionDiscoveredToolSchema>;
 export type ConnectionOperationDetail = z.infer<typeof connectionOperationDetailSchema>;
 export type ConnectionTestResult = z.infer<typeof connectionTestResultSchema>;
-export type ConnectionTryCallResult = z.infer<typeof connectionTryCallResultSchema>;
-export type ConnectionSourceFolders = z.infer<typeof connectionSourceFoldersSchema>;
 export type ConnectionTools = z.infer<typeof connectionToolsSchema>;
 export type ConnectionOAuthStart = z.infer<typeof connectionOAuthStartSchema>;
-export type ConnectionOAuthSignIn = z.infer<typeof connectionOAuthSignInSchema>;
 
 /** The one field these operations take: the Connection's name, from the path. */
 export const connectionNameParamsSchema = z.object({ name: connectionNameSchema });
@@ -664,7 +661,9 @@ export const personalConnectionsSchema = z.object({
           enabled: z.boolean(),
           tools: z.number().int().nonnegative(),
           /** It is the caller's own mailbox (MBX-P), which takes a password and has no tools to read. */
-          mailbox: z.literal(true).optional()
+          mailbox: z.literal(true).optional(),
+          /** The id of the named mail server the mailbox is on, where it is on one. */
+          server: z.string().optional()
         })
         .optional(),
       /**
@@ -717,6 +716,26 @@ export const personalConnectionsSchema = z.object({
   ownMailboxes: z
     .object({
       mayAdd: z.boolean(),
+      /**
+       * The mail servers the operator set mailboxes up for, listed while the caller may add
+       * one: on each the caller types only user name and password. `username` is what the user
+       * name starts as: the caller's e-mail address where its domain is `usernameHint`, or
+       * always where the server names none.
+       */
+      servers: z
+        .array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            host: z.string(),
+            port: z.number().int().positive(),
+            usernameHint: z.string().optional(),
+            username: z.string().optional()
+          })
+        )
+        .optional(),
+      /** A mailbox on a server the caller types is offered too, beside the named ones. */
+      otherServers: z.boolean().optional(),
       /**
        * The operations of a mailbox, listed while the caller may add one: the add dialog's
        * approval list, each with what it does and whether it reads or changes.
