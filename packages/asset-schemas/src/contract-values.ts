@@ -220,6 +220,15 @@ export type ConnectionExposure = (typeof CONNECTION_EXPOSURES)[number];
  */
 export const CONNECTOR_FORM_FIELD_VALUES = ["text", "number", "list"] as const;
 
+/**
+ * What a person's own Connection may do in a chat others read (SPC-2): "Erst mir zeigen"
+ * (`show_first`, the default) or "Nicht verwenden" (`not_used`).
+ */
+export const SHARED_CHAT_USES = ["show_first", "not_used"] as const;
+
+/** What the administration's limit on own Connections in shared chats is keyed by (SPC-2). */
+export const SHARED_CHAT_LIMIT_KINDS = ["service", "connector_type"] as const;
+
 /** The health of a Connection as its page and its list show it. */
 export const CONNECTION_HEALTH_STATES = [
   "unknown",

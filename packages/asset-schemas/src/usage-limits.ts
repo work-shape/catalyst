@@ -44,6 +44,18 @@ export const PERSONAL_AGENTS_KEY = ":personal";
  */
 export const USAGE_PURPOSE_AGENT_KEY_PREFIX = ":purpose:";
 
+/**
+ * The workspace keys of usage no workspace owns whose purpose says what it was: the Breakdown
+ * by workspace groups it under these named rows, not as unattributed. Indexing of an instance's
+ * Knowledge Base, an instance's Workflow, a guardrail check outside any workspace, and the
+ * rows written before the events named their owner. No workspace id starts with a colon.
+ */
+export const USAGE_UNOWNED_WORKSPACE_KEYS = {
+  knowledgeBases: ":knowledge_bases",
+  workflows: ":workflows",
+  guardrailChecks: ":guardrail_checks"
+} as const;
+
 /** What the Breakdown of the Usage page groups by (LU-3, limits spec 3.3, view 2). */
 export const USAGE_BREAKDOWN_DIMENSIONS = [
   "workspace",

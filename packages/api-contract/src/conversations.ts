@@ -340,7 +340,13 @@ export const messageSchema = z.object({
   role: z.enum(CHAT_MESSAGE_ROLES),
   text: z.string(),
   createdAt: timestampSchema,
-  metadata: messageMetadataSchema.optional()
+  metadata: messageMetadataSchema.optional(),
+  /**
+   * Who sent a person's message, in a chat more than one person reads or more than one person
+   * wrote in (SPC-1): their turns stay attributed after they leave it or are removed. Missing
+   * where the account is gone.
+   */
+  author: z.object({ userId: z.string(), displayLabel: z.string() }).optional()
 });
 
 /** A search of what was said in a conversation (RECALL-1): the words, as people wrote them. */
@@ -1211,17 +1217,7 @@ export const conversationThreadSnapshotSchema = z.object({
     .array(
       z.object({
         inputMessageId: z.string(),
-        agentName: z.string(),
-        /**
-         * The person the run acts for, on a chat that names people or that more than one person
-         * wrote in (CHAT-SHARE-2).
-         */
-        ownerUserId: z.string().optional(),
-        /**
-         * That person's name, on the same chats: their turns stay attributed after they leave
-         * it or are removed. Missing where the account is gone.
-         */
-        ownerDisplayLabel: z.string().optional()
+        agentName: z.string()
       })
     )
     .optional(),

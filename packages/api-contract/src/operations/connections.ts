@@ -21,7 +21,9 @@ import {
   operationPagingSchema,
   OPERATION_EFFECTS,
   OPERATION_TARGETS,
-  OWN_SERVER_SIGN_INS
+  OWN_SERVER_SIGN_INS,
+  SHARED_CHAT_LIMIT_KINDS,
+  SHARED_CHAT_USES
 } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import { timestampSchema } from "../shared";
@@ -539,6 +541,40 @@ const connectionOwnSecretSetSchema = z.object({
 const connectionInMyChatsWriteSchema = z.object({ inMyChats: z.boolean() });
 const connectionInMyChatsSchema = z.object({ name: z.string(), inMyChats: z.boolean() });
 
+const connectionInSharedChatsWriteSchema = z.object({ inSharedChats: z.enum(SHARED_CHAT_USES) });
+const connectionInSharedChatsSchema = z.object({
+  name: z.string(),
+  inSharedChats: z.enum(SHARED_CHAT_USES)
+});
+
+/**
+ * One limit the administration sets on people's own Connections in chats others read (SPC-2):
+ * by catalogue entry (`service`) or connector type. `use` left out has none: an entry's type
+ * then holds, and with neither "show first".
+ */
+const sharedChatLimitSchema = z.object({
+  kind: z.enum(SHARED_CHAT_LIMIT_KINDS),
+  key: z.string(),
+  /** The entry's name, or the type's form title where it has one. */
+  title: localizedTextSchema.optional(),
+  mark: z.object({ color: z.string().optional(), logo: z.string().optional() }).optional(),
+  /** Of an entry: the connector type its Connections are of, whose limit holds without its own. */
+  connectorType: z.string().optional(),
+  use: z.enum(SHARED_CHAT_USES).optional()
+});
+export const sharedChatLimitsSchema = z.object({ limits: z.array(sharedChatLimitSchema) });
+const sharedChatLimitWriteSchema = z.object({
+  kind: z.enum(SHARED_CHAT_LIMIT_KINDS),
+  key: z.string().trim().min(1).max(200),
+  /** `null` removes the limit. */
+  use: z.enum(SHARED_CHAT_USES).nullable()
+});
+const sharedChatLimitSetSchema = z.object({
+  kind: z.enum(SHARED_CHAT_LIMIT_KINDS),
+  key: z.string(),
+  use: z.enum(SHARED_CHAT_USES).nullable()
+});
+
 const connectionTestCredentialSetSchema = z.object({
   state: z.literal("set"),
   version: z.number().int().positive()
@@ -650,6 +686,17 @@ export const personalConnectionsSchema = z.object({
        * where an agent lists them; the sign-in stays. Kept across a disconnect and a reconnect.
        */
       inMyChats: z.boolean(),
+      /**
+       * The caller's own choice "In geteilten Chats" (SPC-2): `show_first`, the default, or
+       * `not_used`. Kept across a disconnect and a reconnect. Left out, as an earlier server
+       * answers: `show_first`.
+       */
+      inSharedChats: z.enum(SHARED_CHAT_USES).optional(),
+      /**
+       * The administration keeps the Connection out of chats others read: the caller's choice
+       * is locked to "not used" until it lifts the limit.
+       */
+      sharedChatsLocked: z.literal(true).optional(),
       /**
        * Only on an MCP server the caller added for themselves (PMCP), which is listed to its
        * owner alone, also while it is switched off: its host, whether it is on, and how many
@@ -766,6 +813,7 @@ export const connectionPeopleSchema = z.object({
   )
 });
 export type PersonalConnections = z.infer<typeof personalConnectionsSchema>;
+export type SharedChatLimits = z.infer<typeof sharedChatLimitsSchema>;
 export type ConnectionPeople = z.infer<typeof connectionPeopleSchema>;
 
 export const connectionOperations = {
@@ -1006,6 +1054,54 @@ export const connectionOperations = {
     body: connectionInMyChatsWriteSchema,
     response: json(connectionInMyChatsSchema),
     errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
+    rateClass: "write"
+  }),
+  "connections.set_in_shared_chats": defineRegisteredOperation({
+    id: "connections.set_in_shared_chats",
+    method: "PUT",
+    path: "/api/v1/me/connections/:name/in-shared-chats",
+    summary:
+      "Set whether one of the caller's own Connections is shown first or not used in chats others read",
+    tag: "Connections",
+    // A person in their first-party session alone (refused in the route for anything else).
+    auth: "user",
+    scope: "me:write",
+    requires: [],
+    effect: "changing",
+    body: connectionInSharedChatsWriteSchema,
+    response: json(connectionInSharedChatsSchema),
+    errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
+    rateClass: "write"
+  }),
+  "connections.shared_chat_limits": defineRegisteredOperation({
+    id: "connections.shared_chat_limits",
+    method: "GET",
+    path: "/api/v1/connection-shared-chat-limits",
+    summary:
+      "List the administration's limits on people's own Connections in chats others read; requires Connection write access at instance scope",
+    tag: "Connections",
+    auth: "user",
+    scope: "config_assets:write",
+    requires: [],
+    effect: "reading",
+    response: json(sharedChatLimitsSchema),
+    errors: ["FORBIDDEN"],
+    rateClass: "read"
+  }),
+  "connections.set_shared_chat_limit": defineRegisteredOperation({
+    id: "connections.set_shared_chat_limit",
+    method: "PUT",
+    path: "/api/v1/connection-shared-chat-limits",
+    summary:
+      "Set or remove the limit on people's own Connections of a catalogue entry or connector type in chats others read",
+    tag: "Connections",
+    auth: "user",
+    scope: "config_assets:write",
+    requires: [],
+    effect: "changing",
+    body: sharedChatLimitWriteSchema,
+    response: json(sharedChatLimitSetSchema),
+    errors: ["FORBIDDEN", "VALIDATION_FAILED"],
     rateClass: "write"
   }),
   "connections.remove_test_credential": defineRegisteredOperation({
