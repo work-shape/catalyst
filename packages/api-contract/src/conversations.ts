@@ -3,6 +3,7 @@ import {
   CONVERSATION_TITLE_MAX_CHARS,
   FOLLOW_UP_MODES,
   FOLLOW_UP_STATUSES,
+  PRIVATE_PART_STATES,
   TOOL_DECISION_MODES,
   TOOL_DECISION_OUTCOMES
 } from "@work-shape/catalyst-asset-schemas";
@@ -346,8 +347,38 @@ export const messageSchema = z.object({
    * wrote in (SPC-1): their turns stay attributed after they leave it or are removed. Missing
    * where the account is gone.
    */
-  author: z.object({ userId: z.string(), displayLabel: z.string() }).optional()
+  author: z.object({ userId: z.string(), displayLabel: z.string() }).optional(),
+  /**
+   * The private part of a run the message belongs to (SPC-3): its sender's own data in a chat
+   * others read. Only the sender, in their own session, reads such a message before they share
+   * it; once shared, everyone reads its answer text.
+   */
+  privatePartId: z.string().optional()
 });
+
+/** What became of a private part: waiting for its sender, shared, or discarded (SPC-3). */
+export const privatePartStateSchema = z.enum(PRIVATE_PART_STATES);
+
+/**
+ * A run's private part in a chat others read (SPC-3): what the run brought back from its
+ * sender's own Connections, from its first reading call to its end. Everyone who reads the chat
+ * sees that it is there and whose it is; its content reaches its sender alone until they share
+ * it.
+ */
+export const privatePartSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  owner: z.object({
+    userId: z.string(),
+    /** Missing where the account is gone. */
+    displayLabel: z.string().optional()
+  }),
+  state: privatePartStateSchema,
+  openedAt: timestampSchema,
+  decidedAt: timestampSchema.optional()
+});
+
+export const privatePartDecisionResponseSchema = z.object({ part: privatePartSchema });
 
 /** A search of what was said in a conversation (RECALL-1): the words, as people wrote them. */
 const recallQuerySchema = z
@@ -872,6 +903,15 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
     sequence: z.number(),
     createdAt: timestampSchema,
     error: agentRunErrorSchema
+  }),
+  // In place of an event of a run's private part, for everyone but its sender in their own
+  // session (SPC-3): the part is there, and nothing of it.
+  z.object({
+    type: z.literal("private_part"),
+    runId: z.string(),
+    sequence: z.number(),
+    createdAt: timestampSchema,
+    partId: z.string()
   })
 ]);
 
@@ -1001,6 +1041,11 @@ export const agentRunProjectionSchema = z.object({
       z.object({ state: z.literal("withheld"), guardrailId: z.string(), reason: z.string() })
     ])
     .optional(),
+  /**
+   * The run's private part (SPC-3), from `fromPart`, the index in `parts` where it begins: its
+   * sender, in their own session, reads the parts from there; everyone else gets no parts of it.
+   */
+  privatePart: z.object({ id: z.string(), fromPart: z.number().int().nonnegative() }).optional(),
   reasoning: z.array(
     z.object({
       id: z.string(),
@@ -1201,6 +1246,11 @@ export const conversationThreadSnapshotSchema = z.object({
   conversation: conversationSchema,
   messages: z.array(messageSchema),
   completedRunProjections: z.record(z.string(), agentRunProjectionSchema).optional(),
+  /**
+   * The private parts of the conversation's runs, oldest first (SPC-3): whose they are and what
+   * became of them. Their content is in `messages` and the projections only for their sender.
+   */
+  privateParts: z.array(privatePartSchema).optional(),
   activeRun: z
     .object({
       run: activeRunSummarySchema,

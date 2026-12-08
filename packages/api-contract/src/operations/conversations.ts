@@ -23,6 +23,7 @@ import {
   conversationMessagesSearchResultSchema,
   moveConversationRequestSchema,
   openConversationSubjectRequestSchema,
+  privatePartDecisionResponseSchema,
   renameConversationRequestSchema,
   runCommandRequestSchema,
   runCommandResponseSchema,
@@ -191,6 +192,36 @@ export const conversationOperations = {
     requires: [],
     effect: "changing",
     response: json(conversationPersonRemovedSchema),
+    errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
+    rateClass: "write"
+  }),
+  // Only the sender of a private part decides it, once, in their own session (SPC-3): never an
+  // agent tool, and a key or a delegated actor is refused by the service whatever its scopes.
+  "conversations.private_parts.share": defineOperation({
+    id: "conversations.private_parts.share",
+    method: "POST",
+    path: "/api/v1/conversations/:conversationId/private-parts/:partId/share",
+    summary: "Share the answer from the caller's own data with everyone who reads the chat",
+    tag: "Conversations",
+    auth: "user",
+    scope: "conversation:write",
+    requires: [],
+    effect: "changing",
+    response: json(privatePartDecisionResponseSchema),
+    errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
+    rateClass: "write"
+  }),
+  "conversations.private_parts.discard": defineOperation({
+    id: "conversations.private_parts.discard",
+    method: "POST",
+    path: "/api/v1/conversations/:conversationId/private-parts/:partId/discard",
+    summary: "Discard the answer from the caller's own data: its content is deleted",
+    tag: "Conversations",
+    auth: "user",
+    scope: "conversation:write",
+    requires: [],
+    effect: "changing",
+    response: json(privatePartDecisionResponseSchema),
     errors: ["NOT_FOUND", "FORBIDDEN", "CONFLICT"],
     rateClass: "write"
   }),

@@ -729,7 +729,9 @@ export const personalConnectionsSchema = z.object({
       mayAdd: z.boolean(),
       /**
        * The catalogue entries a person adds as their own server (PMCP-CAT), listed while they may
-       * add one: a tile each on the add screen. No credential, client or scope.
+       * add one: a tile each on the add screen. No credential. `oauth` only where the person
+       * signs in with the operator's managed client: its id and the scopes the entry fixes, as
+       * the Connection's settings take them.
        */
       entries: z
         .array(
@@ -748,6 +750,9 @@ export const personalConnectionsSchema = z.object({
                 link: z.string().optional(),
                 header: z.string().optional()
               })
+              .optional(),
+            oauth: z
+              .object({ managedClient: z.string(), scopes: z.array(z.string()).optional() })
               .optional(),
             tools: z.array(z.object({ name: z.string(), effect: connectionOperationEffectSchema }))
           })

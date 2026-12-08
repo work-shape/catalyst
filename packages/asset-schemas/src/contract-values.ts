@@ -1371,3 +1371,9 @@ export const WORKFLOW_CODE_STEP_AVAILABILITY = ["available", "no_sandbox"] as co
 
 /** How the runner image's package manifest was read at startup (EW-PKG). */
 export const WORKFLOW_PACKAGE_MANIFEST_STATES = ["available", "missing", "invalid"] as const;
+
+/** What became of a private part in a chat others read (SPC-3): waiting, shared or discarded. */
+export const PRIVATE_PART_STATES = ["pending", "shared", "discarded"] as const;
+
+/** What the sender of a private part decides, once (SPC-3). */
+export const PRIVATE_PART_DECISIONS = ["share", "discard"] as const;

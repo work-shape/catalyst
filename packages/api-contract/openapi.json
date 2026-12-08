@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Workshape Catalyst API",
-    "version": "0.8.0-rc.61",
-    "description": "Every operation under `/api/v1` of release 0.8.0-rc.61, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
+    "version": "0.8.0-rc.62",
+    "description": "Every operation under `/api/v1` of release 0.8.0-rc.62, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
   },
   "servers": [
     {
@@ -14316,6 +14316,160 @@
         },
         "x-catalyst-effect": "reading",
         "x-catalyst-rate-class": "read"
+      }
+    },
+    "/api/v1/conversations/{conversationId}/private-parts/{partId}/discard": {
+      "post": {
+        "operationId": "conversations.private_parts.discard",
+        "summary": "Discard the answer from the caller's own data: its content is deleted",
+        "tags": [
+          "Conversations"
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "conversation:write"
+            ]
+          },
+          {
+            "sessionToken": [
+              "conversation:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "partId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivatePartDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "x-catalyst-effect": "changing",
+        "x-catalyst-rate-class": "write"
+      }
+    },
+    "/api/v1/conversations/{conversationId}/private-parts/{partId}/share": {
+      "post": {
+        "operationId": "conversations.private_parts.share",
+        "summary": "Share the answer from the caller's own data with everyone who reads the chat",
+        "tags": [
+          "Conversations"
+        ],
+        "security": [
+          {
+            "sessionCookie": [
+              "conversation:write"
+            ]
+          },
+          {
+            "sessionToken": [
+              "conversation:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "partId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivatePartDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          }
+        },
+        "x-catalyst-effect": "changing",
+        "x-catalyst-rate-class": "write"
       }
     },
     "/api/v1/conversations/{conversationId}/project": {
@@ -32831,6 +32985,23 @@
                                   "help"
                                 ]
                               },
+                              "oauth": {
+                                "type": "object",
+                                "properties": {
+                                  "managedClient": {
+                                    "type": "string"
+                                  },
+                                  "scopes": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "managedClient"
+                                ]
+                              },
                               "tools": {
                                 "type": "array",
                                 "items": {
@@ -48094,6 +48265,23 @@
               }
             ]
           },
+          "privatePart": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "fromPart": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "fromPart"
+            ]
+          },
           "reasoning": {
             "type": "array",
             "items": {
@@ -49237,6 +49425,34 @@
               "sequence",
               "createdAt",
               "error"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "private_part"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "sequence": {
+                "type": "number"
+              },
+              "createdAt": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "partId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "runId",
+              "sequence",
+              "createdAt",
+              "partId"
             ]
           }
         ]
@@ -55930,6 +56146,12 @@
               "$ref": "#/components/schemas/AgentRunProjection"
             }
           },
+          "privateParts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrivatePart"
+            }
+          },
           "activeRun": {
             "type": "object",
             "properties": {
@@ -58078,6 +58300,9 @@
               "userId",
               "displayLabel"
             ]
+          },
+          "privatePartId": {
+            "type": "string"
           }
         },
         "required": [
@@ -61199,6 +61424,66 @@
           "bridge",
           "entries",
           "more"
+        ]
+      },
+      "PrivatePart": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "displayLabel": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PrivatePartState"
+          },
+          "openedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "decidedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "id",
+          "runId",
+          "owner",
+          "state",
+          "openedAt"
+        ]
+      },
+      "PrivatePartDecisionResponse": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "$ref": "#/components/schemas/PrivatePart"
+          }
+        },
+        "required": [
+          "part"
+        ]
+      },
+      "PrivatePartState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "shared",
+          "discarded"
         ]
       },
       "Project": {
