@@ -64,6 +64,23 @@ export const pagePreviewRequestSchema = z
   .strict();
 
 /**
+ * What a person may do about the outside hosts their preview of a draft holds back
+ * (DRAFT-HOSTS-1). Present where the release lets a draft reach a host after a click.
+ */
+export const draftHostsSchema = z.object({
+  /**
+   * The held-back hosts the caller may allow for their own view of this draft with
+   * `apps.allow_draft_host`. Empty where the caller may not.
+   */
+  allowable: z.array(z.string()),
+  /**
+   * Whether the draft reads data through its actions, from a Connection, a Data Store or a
+   * Workflow: what the preview reads, it can send to an allowed host.
+   */
+  readsData: z.boolean()
+});
+
+/**
  * Where a frame loads one revision of a Page. The address holds a token that is valid for the
  * caller and this revision until `expiresAt`. It is a credential: put it in the frame and
  * nowhere else.
@@ -75,9 +92,30 @@ export const pagePreviewSchema = z.object({
   fileSetId: z.string(),
   number: z.number().int().positive(),
   /** Names this mount of the frame. A bridge call of the frame carries it. */
-  pageSessionId: z.string()
+  pageSessionId: z.string(),
+  /**
+   * The outside hosts the manifest lists that this frame may not connect to. A Page of a
+   * conversation connects to none until a person allows one for their own view (DRAFT-HOSTS-1).
+   */
+  heldBackHosts: z.array(z.string()).optional(),
+  draftHosts: draftHostsSchema.optional()
 });
 
+/**
+ * Where a frame loads the preview of an asset's draft, for a kind that brings one, such as a
+ * form page: in the shape of `pages.preview`, without outside hosts, since a preview reaches
+ * none. `url` is a credential of its caller: put it in the frame and nowhere else.
+ */
+export const assetPreviewSchema = pagePreviewSchema
+  .pick({ url: true, expiresAt: true, fileSetId: true, number: true, pageSessionId: true })
+  .extend({
+    /** The number of the asset revision shown: its draft. */
+    revision: z.number().int().positive()
+  });
+
+export const assetPreviewRequestSchema = z.object({}).strict();
+
+export type AssetPreviewResponse = z.infer<typeof assetPreviewSchema>;
 export type PageResponse = z.infer<typeof pageSchema>;
 export type PageFileSetResponse = z.infer<typeof pageFileSetSchema>;
 export type PageDetailResponse = z.infer<typeof pageDetailSchema>;

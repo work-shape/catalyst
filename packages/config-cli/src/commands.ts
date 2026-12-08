@@ -1,9 +1,14 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { ConfigApiError } from "./api";
-import { createUnifiedDiff } from "./diff";
+import { createSkillFileDiff, createUnifiedDiff } from "./diff";
+import { readSkillFolder, extraHashes, folderHashes } from "./skill-folder";
 import { serializeGuardrailFiles } from "./guardrail-files";
-import { serializeAgentYaml, serializeSkillPackageForDisplay } from "./serialization";
+import {
+  CANONICAL_FORM_VERSION,
+  serializeAgentYaml,
+  serializeSkillPackageForDisplay
+} from "./serialization";
 import {
   MANIFEST_FILENAME,
   STATE_FILENAME,
@@ -35,6 +40,7 @@ import {
   formatCommandError,
   formatCount,
   formatCounts,
+  formatDraft,
   listRemoteAssets,
   mapConcurrently,
   parseOnlySelectors,
@@ -48,6 +54,7 @@ import {
   workingCopyKinds,
   type AssetKindName,
   type FetchedAsset,
+  type RemoteAsset,
   writeError,
   writeOutput
 } from "./command-support";
@@ -116,21 +123,36 @@ export async function pullConfig(options: ConfigCommandOptions): Promise<number>
     if (
       base &&
       mine &&
+      base.canonicalFormVersion === CANONICAL_FORM_VERSION &&
       // The same asset, not only the same number: after a database was replaced another
       // asset of the name can be at the revision the last pull recorded.
       base.id === remote.id &&
       base.revision === remote.revision &&
-      assetHash(mine.contents) === base.hash
+      assetHash(mine.contents) === base.hash &&
+      // What this working copy pushed as an agent's draft is not its live revision.
+      base.draftPushed !== true
     ) {
-      return readDefinition(remote, mine.config);
+      return { ...readDefinition(remote, mine.config), folderFiles: mine.folderFiles };
     }
     // Deleted since it was listed: it is not on the instance.
     return fetchRemoteAsset(api, remote.kind, remote.name);
   });
   const present = pulled.flatMap((asset) => (asset ? [asset] : []));
   const selected = bundleOf(present);
+  const listed = new Map(wanted.map(byKey));
+  // An agent, and a skill with a draft from before SKILL-LIVE-1, is pulled at its live revision, with the draft
+  // revision the pull saw: the next push names it.
   const revisions = Object.fromEntries(
-    present.map((asset) => [asset.key, { id: asset.id, revision: asset.revision }])
+    present.map((asset) => [
+      asset.key,
+      {
+        id: asset.id,
+        revision: asset.revision,
+        ...(asset.kind === "agent" || asset.kind === "skill"
+          ? { draftRevision: listed.get(asset.key)?.draft?.revision ?? null }
+          : {})
+      }
+    ])
   );
   const selectedKeys = new Set(present.map((asset) => asset.key));
   const absentSelectors = selectors.filter((selector) => !selectedKeys.has(selector.key));
@@ -169,7 +191,8 @@ export async function pullConfig(options: ConfigCommandOptions): Promise<number>
     await writeFile(path, serializeAgentYaml(agent, provenance), "utf8");
   }
   for (const { skill, path } of skillTargets) {
-    await replaceSkillPackage(path, skill, provenance);
+    await replaceSkillPackage(path, skill, provenance, selected.skillFiles?.[skill.name]);
+    (selected.skillFiles ??= {})[skill.name] = (await readSkillFolder(dirname(path))).files;
   }
   for (const { guardrail, path } of guardrailTargets) {
     await replaceGuardrailFolder(path, guardrail);
@@ -185,7 +208,7 @@ export async function pullConfig(options: ConfigCommandOptions): Promise<number>
       force: true
     });
   }
-  // A working copy of one Namespace or one workspace never names the instance's default agent.
+  // A working copy of one workspace never names the instance's default agent.
   const fullInstancePull = selectors.length === 0 && holdsWholeInstance(instance);
   if (selectors.length === 0) {
     await removeStaleManifestAssets(workingDir, manifest, desiredPaths);
@@ -216,14 +239,30 @@ export async function pullConfig(options: ConfigCommandOptions): Promise<number>
     options,
     `Pulled ${formatCounts(selected)}${overview.version === undefined ? "" : `, version ${overview.version}`}.${selectors.length === 0 ? "" : " Scoped pull; selected asset baselines updated."}`
   );
+  const drafts = pendingDrafts(present.flatMap((asset) => listed.get(asset.key) ?? []));
+  if (drafts.length > 0) {
+    writeOutput(
+      options,
+      [
+        "Pending drafts, not live; the working copy holds the live revision of each agent and skill:",
+        ...drafts
+      ].join("\n")
+    );
+  }
   return 0;
+}
+
+/** One line per pending draft of the listing: revision, author and time. */
+function pendingDrafts(assets: Iterable<RemoteAsset>): string[] {
+  return [...assets].flatMap((asset) =>
+    asset.draft === undefined ? [] : [`  ${asset.key}: ${formatDraft(asset.draft)}`]
+  );
 }
 
 /**
  * The manifest and the instance a pull reads, with the root bound to the workspace `--workspace`
- * names where it is not yet. A root is bound once and stays: one bound elsewhere, one of a
- * Namespace and one that holds the instance's own assets already are refused, so a pull
- * never mixes the assets of two owners in one working copy.
+ * names where it is not yet. A root is bound once and stays: one bound elsewhere and one that
+ * holds the instance's own assets already are refused, so a pull never mixes the assets of two owners in one working copy.
  */
 async function bindWorkspace(workingDir: string, options: ConfigCommandOptions) {
   const manifest = await readManifest(workingDir);
@@ -233,11 +272,6 @@ async function bindWorkspace(workingDir: string, options: ConfigCommandOptions) 
   if (instance.workspace !== undefined) {
     throw new Error(
       `This working copy is bound to workspace '${instance.workspace}'. Pull another workspace into a directory of its own.`
-    );
-  }
-  if (instance.namespace !== undefined) {
-    throw new Error(
-      `This working copy belongs to Namespace '${instance.namespace}'. Pull a workspace into a directory of its own.`
     );
   }
   const baseline = (await readStateFile(resolve(workingDir, STATE_FILENAME))).instances[
@@ -337,18 +371,40 @@ export async function diffConfig(options: ConfigCommandOptions): Promise<number>
       (remoteAsset?.revision ?? null) !== (base?.revision ?? null) ||
       // Another asset under the name, whatever its number.
       (remoteAsset !== undefined && base !== undefined && remoteAsset.id !== base.id);
-    if (!localChanged && !remoteChanged) {
+    // An agent is compared against its live revision: what this working copy pushed as its
+    // draft differs from it until the draft is published.
+    const pushedDraft = base?.draftPushed === true && localAsset !== undefined;
+    const draft = remoteAsset?.draft;
+    if (!localChanged && !remoteChanged && !pushedDraft && draft === undefined) {
       continue;
     }
-    output.push(
-      `${key}: ${localChanged && remoteChanged ? "conflict" : remoteChanged ? "remote newer" : "changed locally"}`
-    );
-    if (localChanged && !remoteChanged) {
+    const status =
+      localChanged && remoteChanged
+        ? "conflict"
+        : remoteChanged
+          ? "remote newer"
+          : localChanged
+            ? "changed locally"
+            : pushedDraft
+              ? "pushed as a draft, not live"
+              : undefined;
+    if (status !== undefined) output.push(`${key}: ${status}`);
+    if (draft !== undefined) output.push(`${key}: pending ${formatDraft(draft)}; not live`);
+    if ((localChanged || pushedDraft) && !remoteChanged) {
       // The content of the instance's asset is read for the assets changed locally and for
       // no other: the list answers revisions, which is all the rest of the comparison needs.
       const fetched = remoteAsset
         ? await fetchRemoteAsset(api, remoteAsset.kind, remoteAsset.name)
         : undefined;
+      if (localAsset?.kind === "skill" || fetched?.kind === "skill") {
+        output.push(
+          ...createSkillFileDiff(
+            localAsset?.name ?? fetched?.name ?? "",
+            fetched?.folderFiles ?? [],
+            localAsset?.folderFiles ?? []
+          )
+        );
+      }
       const localFiles = canonicalBundleFiles(bundleOf(localAsset ? [localAsset] : []));
       const remoteFiles = canonicalBundleFiles(bundleOf(fetched ? [fetched] : []));
       for (const path of [...new Set([...localFiles.keys(), ...remoteFiles.keys()])].sort()) {
@@ -390,7 +446,14 @@ export async function validateConfig(options: ConfigCommandOptions): Promise<num
   // saw of it where there was one. Guardrails are no part of the batch: a push writes each
   // alone, and the instance checks it then.
   const items = assetEntries(bundle)
-    .filter((asset) => asset.kind !== "guardrail")
+    .filter(
+      (asset) =>
+        asset.kind !== "guardrail" &&
+        !(
+          asset.kind === "skill" &&
+          Object.keys(extraHashes(folderHashes(asset.folderFiles ?? []))).length
+        )
+    )
     .map((asset) => ({
       type: "put" as const,
       kind: asset.kind,
@@ -403,6 +466,25 @@ export async function validateConfig(options: ConfigCommandOptions): Promise<num
       ? ""
       : ` ${formatCount(guardrails, "guardrail")} ${guardrails === 1 ? "is" : "are"} checked by the instance when a push writes ${guardrails === 1 ? "it" : "them"}.`;
   try {
+    for (const skill of bundle.skills) {
+      const files = bundle.skillFiles?.[skill.name];
+      if (!files || !Object.keys(extraHashes(folderHashes(files))).length) continue;
+      const checked = await api.read((client) =>
+        client.assets.validate({
+          params: { kind: "skill" },
+          body: { config: { name: skill.name }, files, ...batchScope(instance) }
+        })
+      );
+      if (!checked.valid) {
+        writeError(
+          options,
+          `Validation failed for skill:${skill.name}: ${checked.issues.map((issue) => `${issue.path?.join(".") ?? ""}: ${issue.message}`).join("; ")}`
+        );
+        return 1;
+      }
+      for (const warning of checked.warnings ?? [])
+        writeOutput(options, `Warning: ${warning.message}`);
+    }
     if (items.length > 0 || bundle.defaultAgentName !== undefined) {
       const checked = await checkSyncOnThisRelease(api, {
         ...batchScope(instance),

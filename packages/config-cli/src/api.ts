@@ -1,6 +1,9 @@
+import { isRecord } from "@work-shape/catalyst-asset-schemas";
+import { setTimeout as defaultSleep } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import {
   MAX_LIST_LIMIT,
+  RELEASE_VERSION,
   isUnknownOperationResponse,
   type Asset,
   type AssetSummary
@@ -11,6 +14,9 @@ import {
   type ApiClient,
   type OperationInput
 } from "@work-shape/catalyst-api-client";
+
+import { CliVersionError, cliCompatibilityError } from "./instance-output";
+import { onCliVersionMismatch, onInstanceAnswer } from "./self-update";
 
 export class ConfigApiError extends Error {
   readonly status: number;
@@ -105,8 +111,10 @@ export async function createConfigApi(options: ConfigApiOptions) {
 
   return {
     /** Any reading operation of the instance. A refusal throws as `ConfigApiError`. */
-    read: <Output>(request: (client: ApiClient) => Promise<Output>): Promise<Output> =>
-      read(sleep, () => request(client)),
+    read: <Output>(
+      request: (client: ApiClient) => Promise<Output>,
+      onRateLimitWait?: (seconds: number) => void
+    ): Promise<Output> => read(sleep, () => request(client), onRateLimitWait),
     change,
     /** The version of the instance's asset set and the name of its default agent. */
     getOverview: async (): Promise<{ version: number; defaultAgentName?: string }> => {
@@ -139,10 +147,13 @@ export async function createConfigApi(options: ConfigApiOptions) {
       return assets;
     },
     /** One asset with its content, or nothing where the instance holds none of that name. */
-    getAsset: async (kind: string, name: string): Promise<Asset | undefined> => {
+    getAsset: async (kind: string, name: string, files = false): Promise<Asset | undefined> => {
       try {
         return await read(sleep, () =>
-          client.assets.get({ params: { kind, name }, query: { ...scope } })
+          client.assets.get({
+            params: { kind, name },
+            query: { ...scope, ...(files ? { files: "true" as const } : {}) }
+          })
         );
       } catch (error) {
         if (isMissingAsset(error)) return undefined;
@@ -192,14 +203,11 @@ const READ_ATTEMPTS = 5;
 /** The longest one wait for the rate limit. A longer one is reported instead. */
 const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
 
-function defaultSleep(milliseconds: number): Promise<void> {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds));
-}
-
 /** A reading call. Over the rate limit it waits as long as the instance says and asks again. */
 async function read<Output>(
   sleep: (milliseconds: number) => Promise<void>,
-  request: () => Promise<Output>
+  request: () => Promise<Output>,
+  onRateLimitWait?: (seconds: number) => void
 ): Promise<Output> {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -209,13 +217,16 @@ async function read<Output>(
       if (wait === undefined || wait > MAX_RATE_LIMIT_WAIT_SECONDS || attempt >= READ_ATTEMPTS) {
         throw toConfigApiError(error);
       }
+      onRateLimitWait?.(wait);
       await sleep(wait * 1000);
     }
   }
 }
 
 function isDroppedConnection(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 0;
+  return (
+    error instanceof ApiError && error.status === 0 && !(error.payload instanceof CliVersionError)
+  );
 }
 
 function isMissingAsset(error: unknown): boolean {
@@ -258,8 +269,39 @@ function withoutRedirects(fetchImpl: FetchImpl): FetchImpl {
 }
 
 /** The fetch of every request to an instance: the one given, or the global one, never redirected. */
-export function instanceFetch(fetchImpl?: FetchImpl): FetchImpl {
-  return withoutRedirects(fetchImpl ?? fetch);
+export function instanceFetch(
+  fetchImpl?: FetchImpl,
+  diagnostics: {
+    checkVersion?: boolean;
+    onServerVersion?: (version: string) => void;
+    timeoutMs?: number;
+  } = {}
+): FetchImpl {
+  const send = withoutRedirects(fetchImpl ?? fetch);
+  return async (input, init) => {
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init?.headers).forEach((value, name) => headers.set(name, value));
+    headers.set("catalyst-cli-version", RELEASE_VERSION);
+    const timeout =
+      diagnostics.timeoutMs === undefined ? undefined : AbortSignal.timeout(diagnostics.timeoutMs);
+    const requestedSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const signal =
+      timeout && requestedSignal
+        ? AbortSignal.any([timeout, requestedSignal])
+        : (timeout ?? requestedSignal);
+    const response = await send(input, { ...init, headers, signal });
+    const serverVersion = response.headers.get("catalyst-server-version");
+    if (serverVersion !== null) {
+      diagnostics.onServerVersion?.(serverVersion);
+      const mismatch = cliCompatibilityError(RELEASE_VERSION, serverVersion);
+      if (diagnostics.checkVersion !== false && mismatch) {
+        await response.body?.cancel();
+        throw mismatch instanceof CliVersionError ? await onCliVersionMismatch(mismatch) : mismatch;
+      }
+    }
+    onInstanceAnswer();
+    return response;
+  };
 }
 
 function isLoopbackHostname(hostname: string): boolean {
@@ -300,6 +342,12 @@ export function toConfigApiError(error: unknown): unknown {
       `The instance answered with a redirect (HTTP ${error.status}). This tool follows none, so that the key reaches only the address it was given. Use the address the instance is served at.`
     );
   }
+  if (error.responseInfo !== undefined) {
+    const { url, contentType, body } = error.responseInfo;
+    return new Error(
+      `Catalyst API at ${url} returned ${body} (HTTP ${error.status}, ${contentType}); check the instance address with 'catalyst doctor'.`
+    );
+  }
   if (error.payload instanceof SyntaxError || typeof error.payload === "string") {
     return new Error(`Catalyst API returned invalid JSON (HTTP ${error.status})`);
   }
@@ -328,10 +376,6 @@ function readApiError(payload: unknown): {
     ...(typeof payload.error.message === "string" ? { message: payload.error.message } : {}),
     ...(payload.error.details === undefined ? {} : { details: payload.error.details })
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function redactSecret(message: string, secret: string): string {

@@ -3,13 +3,13 @@ import {
   INFRASTRUCTURE_WITHHELD_FIELDS,
   PROVIDER_CHECK_ERROR_CLASSES,
   PROVIDER_PORTS,
-  PROVIDER_REGIONS
+  providerRegionSchema
 } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import { timestampSchema } from "./shared";
 
 /** What a row stands for: one of the provider ports, or the database of the instance. */
-export const infrastructureClassSchema = z.enum([...PROVIDER_PORTS, "database"]);
+export const infrastructureClassSchema = z.enum([...PROVIDER_PORTS, "database", "workers"]);
 export type InfrastructureClass = z.infer<typeof infrastructureClassSchema>;
 
 /**
@@ -68,9 +68,9 @@ export const infrastructureProviderSchema = z.object({
   /** The adapter that serves it, such as `openai-compatible`, `s3` or `postgres`. */
   type: z.string(),
   origin: infrastructureOriginSchema,
-  /** True when data leaves the instance to reach it. It then states a region. */
+  /** True when data leaves the instance to reach it. Models may leave their region unset. */
   external: z.boolean(),
-  region: z.enum(PROVIDER_REGIONS).optional(),
+  region: providerRegionSchema.optional(),
   /** The host the instance calls, without a path, a query or credentials. */
   endpointHost: z.string().optional(),
   bucket: z.string().optional(),
@@ -95,6 +95,12 @@ export const infrastructureSchema = z.object({
    * `since` is from when that has been so; absent while no check of the sandbox was ever
    * reported. Absent on an instance without a command sandbox.
    */
-  codeExecution: z.object({ available: z.boolean(), since: timestampSchema.optional() }).optional()
+  codeExecution: z.object({ available: z.boolean(), since: timestampSchema.optional() }).optional(),
+  /**
+   * The regions a model route has to declare for an agent run to call a personal Connection:
+   * release config `modules.connections.personalModelRegions`, `[eu]` where it names none.
+   * Absent on an instance without the Connections module.
+   */
+  personalConnectionModelRegions: z.array(providerRegionSchema).min(1).optional()
 });
 export type Infrastructure = z.infer<typeof infrastructureSchema>;

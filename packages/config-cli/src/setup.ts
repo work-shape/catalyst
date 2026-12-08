@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { sha256Hex as sha256 } from "./sha256";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -13,7 +12,8 @@ import {
 } from "./command-support";
 import { credentialOrigin, readStoredCredential, type StoredCredential } from "./credentials";
 import { type ConfigCliEnv, readConfigCliEnv } from "./env";
-import { apiKeysAddress, formatTime, loginByConnectCode, resolveInstanceUrl } from "./login";
+import { apiKeysAddress, keyEnd, loginByConnectCode, resolveInstanceUrl } from "./login";
+import { openInBrowser } from "./open-browser";
 
 /** The tools `catalyst setup` writes the Catalyst skill for, with where each reads skills. */
 const LOCAL_AGENT_TOOLS = {
@@ -44,10 +44,6 @@ const SHIPPED_SKILL = new URL("../skills/catalyst/SKILL.md", import.meta.url);
 /** The last line of a skill `catalyst setup` wrote: the CLI version and the hash of the text. */
 const MARK =
   /\n<!-- Written by catalyst setup \(@work-shape\/catalyst-cli [^,]+, sha256 ([0-9a-f]{64})\)\. -->\n$/u;
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
-}
 
 /** The skill file this CLI writes: the shipped skill with a mark of who wrote it. */
 export async function renderCatalystSkill(): Promise<string> {
@@ -87,13 +83,16 @@ export async function setupCommand(options: SetupOptions): Promise<number> {
     const saved = await workingSavedKey(options, url);
     let keyLine: string;
     if (saved) {
-      keyLine = `Kept the saved key '${saved.name}'${scopesOf(saved.scopes)}, valid until ${formatTime(saved.expiresAt)}.`;
+      keyLine = `Kept the saved key '${saved.name}'${scopesOf(saved.scopes)}, valid until ${keyEnd(saved.expiresAt)}.`;
     } else {
       const key = await loginByConnectCode(
         options,
         url,
         `${tool.label} on ${hostname()}`,
-        options.openUrl ?? openInBrowser(url)
+        options.openUrl ?? openInstanceAddress(url),
+        // The key a local agent gets publishes what its person may publish (CLI-PUBLISH-USE);
+        // connection.use, which copies Connection results to this computer, is ticked by hand.
+        true
       );
       if (key === undefined) {
         writeError(
@@ -102,7 +101,7 @@ export async function setupCommand(options: SetupOptions): Promise<number> {
         );
         return 1;
       }
-      keyLine = `Logged in with the key '${key.name}'${scopesOf(key.scopes)}, valid until ${formatTime(key.expiresAt)}.`;
+      keyLine = `Logged in with the key '${key.name}'${scopesOf(key.scopes)}, valid until ${keyEnd(key.expiresAt)}.`;
     }
 
     const path = catalystSkillPath(options.tool, readConfigCliEnv(options.env));
@@ -137,6 +136,31 @@ export async function setupCommand(options: SetupOptions): Promise<number> {
     writeError(options, formatCommandError(error));
     return 1;
   }
+}
+
+/**
+ * After the CLI updated itself: rewrites every Catalyst skill `catalyst setup` wrote and nobody
+ * changed since with this version's skill, and answers their paths. A skill a person changed,
+ * and anything that is no file, stays as it is.
+ */
+export async function refreshWrittenSkills(env: ConfigCliEnv): Promise<string[]> {
+  const skill = await renderCatalystSkill();
+  const paths = [
+    ...new Set(
+      Object.keys(LOCAL_AGENT_TOOLS)
+        .filter(isLocalAgentTool)
+        .map((tool) => catalystSkillPath(tool, env))
+    )
+  ];
+  const refreshed: string[] = [];
+  for (const path of paths) {
+    const existing = await readSkillFile(path).catch(() => undefined);
+    if (typeof existing === "string" && existing !== skill && writtenBySetup(existing)) {
+      await replaceFile(path, skill);
+      refreshed.push(path);
+    }
+  }
+  return refreshed;
 }
 
 /** What stands at the skill's path when it is no file: a link, a folder or another entry. */
@@ -199,7 +223,12 @@ async function workingSavedKey(
   url: string
 ): Promise<StoredCredential | undefined> {
   const saved = await readStoredCredential(readConfigCliEnv(options.env), url);
-  if (saved === undefined || Date.parse(saved.expiresAt) <= Date.now()) return undefined;
+  if (
+    saved === undefined ||
+    (saved.expiresAt !== undefined && Date.parse(saved.expiresAt) <= Date.now())
+  ) {
+    return undefined;
+  }
   try {
     const api = await createConfigApi({
       baseUrl: url,
@@ -222,25 +251,9 @@ function scopesOf(scopes: readonly string[] | undefined): string {
   return scopes === undefined ? "" : ` (${scopes.join(", ")})`;
 }
 
-/**
- * Opens the confirmation address in the default browser where the system has one. Only an
- * address of the instance is opened, and never through a shell. It is printed either way.
- */
-function openInBrowser(url: string): (address: string) => void {
+/** Opens the confirmation address, only an address of the instance. It is printed either way. */
+function openInstanceAddress(url: string): (address: string) => void {
   return (address) => {
-    if (new URL(address).origin !== credentialOrigin(url)) return;
-    const [command, args] =
-      process.platform === "darwin"
-        ? ["open", [address]]
-        : process.platform === "win32"
-          ? ["rundll32", ["url.dll,FileProtocolHandler", address]]
-          : ["xdg-open", [address]];
-    try {
-      const child = spawn(command, args, { detached: true, stdio: "ignore" });
-      child.on("error", () => undefined);
-      child.unref();
-    } catch {
-      // No browser to open: the printed address is enough.
-    }
+    if (new URL(address).origin === credentialOrigin(url)) openInBrowser(address);
   };
 }

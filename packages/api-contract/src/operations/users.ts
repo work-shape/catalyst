@@ -4,6 +4,7 @@ import {
   createAdministeredUserRequestSchema,
   resetAdministeredUserPasswordRequestSchema,
   resetAdministeredUserPasswordResponseSchema,
+  resetAdministeredUserTwoFactorResponseSchema,
   sendAdministeredUserInvitationResponseSchema,
   updateAdministeredUserRequestSchema,
   userDeletionStateSchema,
@@ -11,7 +12,8 @@ import {
 } from "../identity";
 import { defineOperation, defineRegisteredOperation, json, page } from "./define-operation";
 
-// The seven changing operations ask for `users.manage` and for the superadmin rules.
+// The seven changing operations ask for `users.manage` and for the superadmin rules; deleting a
+// user asks for `users.delete` as well.
 // The rule is more than one right, so each operation checks it itself and requires none.
 export const userOperations = {
   "users.list": defineOperation({
@@ -66,7 +68,7 @@ export const userOperations = {
     method: "DELETE",
     path: "/api/v1/instance/users/:userId",
     summary:
-      "Delete a user and their data. Answers `deleted`, or `deleting` while the data is still being removed. Needs the right `users.manage`. Only a superadmin deletes a user.",
+      "Delete a user and their data. Answers `deleted`, or `deleting` while the data is still being removed. Needs the rights `users.manage` and `users.delete`, and every right the user holds. Only a superadmin deletes a superadmin.",
     tag: "Users",
     auth: "user",
     scope: "user_admin:write",
@@ -97,7 +99,7 @@ export const userOperations = {
     method: "POST",
     path: "/api/v1/instance/users/:userId/password",
     summary:
-      "Set a user's password. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
+      "Set a one-time password for a user: they must change it at their next sign-in, and their sessions end. Needs the right `users.manage`. Only a superadmin changes a superadmin.",
     tag: "Users",
     auth: "user",
     scope: "user_admin:write",
@@ -107,6 +109,21 @@ export const userOperations = {
     secret: true,
     body: resetAdministeredUserPasswordRequestSchema,
     response: json(resetAdministeredUserPasswordResponseSchema),
+    errors: ["NOT_FOUND"],
+    rateClass: "write"
+  }),
+  "users.two_factor.reset": defineRegisteredOperation({
+    id: "users.two_factor.reset",
+    method: "POST",
+    path: "/api/v1/instance/users/:userId/two-factor/reset",
+    summary:
+      "Reset a user's two-factor sign-in: delete their second factor and trusted browsers and end their sessions. Needs the right `users.manage`. Only a superadmin resets a superadmin; nobody resets their own.",
+    tag: "Users",
+    auth: "user",
+    scope: "user_admin:write",
+    requires: [],
+    effect: "changing",
+    response: json(resetAdministeredUserTwoFactorResponseSchema),
     errors: ["NOT_FOUND"],
     rateClass: "write"
   }),

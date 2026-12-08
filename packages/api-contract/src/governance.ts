@@ -11,6 +11,18 @@ import { usageSafeguardsSchema } from "./configuration";
 import { auditActorSchema } from "./identity";
 import { timestampSchema } from "./shared";
 
+/**
+ * What an audit event or activity is about, as its reader may read it (UXA-1b3): the kind, and
+ * the asset's title or the person's, workspace's or role's name where the reader may read it.
+ * Without `title` the interface says the kind alone; it never shows the subject's id.
+ */
+export const auditSubjectSchema = z.object({
+  kind: z.string(),
+  title: z.string().optional(),
+  /** A built-in role (`user`, `admin`, `superadmin`), which the interface says in its words. */
+  builtInRole: z.string().optional()
+});
+
 export const auditEventSchema = z.object({
   id: z.string(),
   clientInstanceId: z.string(),
@@ -21,26 +33,34 @@ export const auditEventSchema = z.object({
   reason: z.string().optional(),
   correlationId: z.string(),
   createdAt: timestampSchema,
-  metadata: z.record(z.string(), z.unknown()).optional()
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  /** Set on an activity's evidence: what the event is about, in what its reader may read. */
+  about: auditSubjectSchema.optional()
 });
 
 export const auditActivityActorSchema = z.object({
   kind: z.enum(AUDIT_ACTOR_KINDS),
   label: z.string(),
+  /** Set when an assistant or service acted on behalf of a person. */
   onBehalfOf: z.string().optional(),
   roles: z.array(z.string()).optional()
 });
 
 export const auditActivityTargetSchema = z.object({
+  /** conversation, user, tool, command, workspace, document and others. */
   kind: z.string(),
   id: z.string(),
+  /** The title or name its reader may read; absent where they may not read it. */
   label: z.string().optional()
 });
 
 export const auditActivitySchema = z.object({
   correlationId: z.string(),
   at: timestampSchema,
-  label: z.string(),
+  /** The type of the event that titles the activity; the interface words it. */
+  type: z.string(),
+  /** What a tool says it did, such as `workspace.exec`, where a tool's event titles it. */
+  action: z.string().optional(),
   tier: z.enum(AUDIT_TIERS),
   outcome: z.enum(AUDIT_OUTCOMES),
   actor: auditActivityActorSchema,
@@ -78,7 +98,12 @@ export const modelUsageVolumeEventSchema = z.object({
   billedAsFast: z.boolean(),
   source: z.enum(MODEL_USAGE_SOURCES),
   correlationId: z.string(),
-  createdAt: timestampSchema
+  createdAt: timestampSchema,
+  /**
+   * Where the call happened (LU-3): a shared workspace by its id and name, or `personal` for any
+   * Personal Workspace, never whose it is. Absent where the call has no workspace.
+   */
+  workspace: z.object({ key: z.string(), name: z.string().optional() }).optional()
 });
 
 export const modelUsageVolumeWindowSummarySchema = z.object({
@@ -138,9 +163,21 @@ export const modelUsageAttributionGroupSchema = modelUsageWindowSummarySchema.ex
 });
 
 export const usageSpendBudgetSchema = z.object({
+  /** Settled spend excluding Knowledge Base ingestion. Absent on older servers. */
+  dailySpentMicros: z.number().int().nonnegative().optional(),
+  monthlySpentMicros: z.number().int().nonnegative().optional(),
   currency: z.string().optional(),
   dailyLimitMicros: z.number().int().nonnegative().optional(),
   monthlyLimitMicros: z.number().int().nonnegative().optional()
+});
+
+/** What a period held, counted from existing records: no click or page view is tracked. */
+export const usageActivitySchema = z.object({
+  activeUsers: z.number().int().nonnegative(),
+  conversations: z.number().int().nonnegative(),
+  agentRuns: z.number().int().nonnegative(),
+  appActionRuns: z.number().int().nonnegative(),
+  workflowRuns: z.number().int().nonnegative()
 });
 
 export const usageSummarySchema = z.object({
@@ -154,6 +191,8 @@ export const usageSummarySchema = z.object({
   monthlyUsage: z.array(modelUsageMonthlyBucketSchema),
   /** The days of `dailyUsage`, split by model, provider, region and purpose or agent. */
   attributedUsage: z.array(modelUsageAttributionGroupSchema).optional(),
+  /** What the current month held: people active, conversations and runs (LU-3). */
+  activity: usageActivitySchema.optional(),
   recentEvents: z.array(modelUsageEventSchema)
 });
 
@@ -161,6 +200,7 @@ export type AuditEvent = z.infer<typeof auditEventSchema>;
 export type AuditActivity = z.infer<typeof auditActivitySchema>;
 export type AuditActivityActor = z.infer<typeof auditActivityActorSchema>;
 export type AuditActivityTarget = z.infer<typeof auditActivityTargetSchema>;
+export type AuditSubject = z.infer<typeof auditSubjectSchema>;
 export type ModelUsageVolumeEvent = z.infer<typeof modelUsageVolumeEventSchema>;
 export type ModelUsageBillableCost = z.infer<typeof modelUsageBillableCostSchema>;
 export type ModelUsageBillableCostSummary = z.infer<typeof modelUsageBillableCostSummarySchema>;
@@ -168,3 +208,5 @@ export type ModelUsageEvent = z.infer<typeof modelUsageEventSchema>;
 export type ModelUsageDailyBucket = z.infer<typeof modelUsageDailyBucketSchema>;
 export type ModelUsageMonthlyBucket = z.infer<typeof modelUsageMonthlyBucketSchema>;
 export type UsageSummary = z.infer<typeof usageSummarySchema>;
+export type UsageActivity = z.infer<typeof usageActivitySchema>;
+export type UsageWindowSummary = z.infer<typeof modelUsageWindowSummarySchema>;

@@ -2,8 +2,10 @@ import { z } from "zod";
 import { timestampSchema } from "./shared";
 
 /**
- * A scope of a personal API key: an action such as `agent.write`, optionally limited to one
- * Namespace, `agent.write:kai-`. The instance refuses any other text when a key is issued.
+ * A scope of a personal API key: an action such as `agent.write`, optionally limited to what
+ * one workspace owns, `agent.write:<workspace id>`, or to one asset in it,
+ * `agent.write:<workspace id>/<name>`. The instance refuses any other text when a key is
+ * issued, and a workspace it does not have.
  */
 export const personalApiKeyScopeSchema = z.string().min(1).max(200);
 
@@ -17,7 +19,8 @@ export const personalApiKeySchema = z.object({
   keyPrefix: z.string(),
   scopes: z.array(personalApiKeyScopeSchema),
   createdAt: timestampSchema,
-  expiresAt: timestampSchema,
+  /** Absent for a key that never expires; it acts until it is revoked. */
+  expiresAt: timestampSchema.optional(),
   revokedAt: timestampSchema.optional(),
   lastUsedAt: timestampSchema.optional()
 });
@@ -25,8 +28,8 @@ export const personalApiKeySchema = z.object({
 const keyFieldsSchema = z.object({
   name: z.string().trim().min(1).max(100),
   scopes: z.array(personalApiKeyScopeSchema).min(1).max(64),
-  /** At most a year ahead. */
-  expiresAt: timestampSchema
+  /** At most a year ahead, or `null` for a key that never expires and acts until revoked. */
+  expiresAt: timestampSchema.nullable()
 });
 
 export const createPersonalApiKeyRequestSchema = keyFieldsSchema;

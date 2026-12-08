@@ -1,11 +1,19 @@
 import {
   APP_ACTION_CALL_STATUSES,
   APP_MODES,
-  OPERATION_EFFECTS
+  HTML_PDF_MAX_HTML_BYTES,
+  htmlPdfOptionsSchema,
+  OPERATION_EFFECTS,
+  PREVIEW_CAPTURE_MAX_BYTES,
+  previewReportSchema,
+  WORKFLOW_RUN_STATUSES,
+  WORKFLOW_TEST_REVISIONS
 } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
-import { appActionPermissionSchema } from "./app-bridge";
+import { appActionPermissionSchema, appStorageMutationSchema } from "./app-bridge";
 import { operationTargetSchema } from "./operation-runs";
+import { assetScopeSchema, publishNarrativeSchema } from "./assets";
+import { listQuerySchema } from "./shared";
 import { pagePreviewSchema } from "./pages";
 
 /** The kind id of an App in the asset registry. */
@@ -16,21 +24,15 @@ export const appModeSchema = z.enum(APP_MODES);
 
 export type AppMode = z.infer<typeof appModeSchema>;
 
-/**
- * The path of the interface route that shows one App to a signed-in person: the published
- * revision under `/apps/`, or the draft under `/app-drafts/`. Every path below the published
- * one is the App's own, so the draft stands outside it: an App may have any route, `/edit`
- * among them. The server answers it from `apps.preview` and the interface builds its routes
- * from it, so the two never disagree.
- */
-export function appInterfacePath(input: {
-  workspaceId: string;
-  app: string;
-  mode: AppMode;
-}): string {
-  const area = input.mode === "draft" ? "app-drafts" : "apps";
-  return `/w/${encodeURIComponent(input.workspaceId)}/${area}/${encodeURIComponent(input.app)}`;
-}
+export { appInterfacePath } from "@work-shape/catalyst-asset-schemas";
+export {
+  boundPreviewReport,
+  previewReportSchema,
+  type PreviewReport,
+  type PreviewReportBridge,
+  type PreviewReportEntry,
+  type UnboundPreviewReport
+} from "@work-shape/catalyst-asset-schemas";
 
 export const createAppFromPageRequestSchema = z
   .object({
@@ -88,6 +90,24 @@ export const updateAppFromPageRequestSchema = z
   })
   .strict();
 
+/**
+ * The name people read of an App, as a person gives it: it stands over the title of every
+ * revision, draft and published alike, and no write of a revision changes it, an agent's
+ * included. The id stays.
+ */
+export const renameAppRequestSchema = z
+  .object({
+    /** The workspace the App belongs to. */
+    workspaceId: z.string().min(1),
+    title: z.string().trim().min(1).max(120)
+  })
+  .strict();
+
+export const renameAppResponseSchema = z.object({
+  name: z.string(),
+  title: z.string()
+});
+
 /** What `apps.get_from_page` is asked beside the Page. */
 export const appFromPageQuerySchema = z.object({
   /** The id of an App the caller thinks of putting the Page into. Answered as `candidate`. */
@@ -95,12 +115,23 @@ export const appFromPageQuerySchema = z.object({
 });
 
 /**
- * The App of a Page, for the caller: among the Apps whose newest revision with a Page names
- * this one, the earliest the caller may write, and before it one the caller wrote from the
- * Page last. `app` is `null` where there is none, which is also what a caller is answered who
- * may write none of them.
+ * The preview of a Page and its writable App, for the caller. Among the Apps whose newest
+ * revision with a Page names this one, `app` selects the earliest the caller may write,
+ * preferring one the caller wrote from the Page last. `app` is `null` without those rights;
+ * `preview` may still name an App the caller may read.
  */
 export const appFromPageSchema = z.object({
+  /**
+   * The preview's identity, independent of the right to save to the App. App read access
+   * (including builders' draft access) reveals a title from the revision the caller may read.
+   * A linked App the caller cannot read leaves a neutral preview; only a Page with no linked
+   * App is described as unsaved.
+   */
+  preview: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("app"), title: z.string() }),
+    z.object({ kind: z.literal("unsaved") }),
+    z.object({ kind: z.literal("neutral") })
+  ]),
   app: z
     .object({
       /** The id of the App. */
@@ -148,18 +179,37 @@ export const appPreviewRequestSchema = z.object({ mode: appModeSchema }).strict(
  * caller: put it in the frame and nowhere else. `interfacePath` holds none and can be shared.
  */
 export const appPreviewSchema = pagePreviewSchema.extend({
+  /** Data scope labels the viewer has no assignment for; never sent into the App bridge. */
+  unassignedScopes: z.array(z.string()).optional(),
   /** The number of the asset revision shown. */
   revision: z.number().int().positive(),
   interfacePath: z.string(),
   /**
    * The outside hosts the shown revision's manifest lists that its frame may not connect to:
-   * those a draft adds to what is published, until it is published. Always empty for the
-   * published view.
+   * those a draft adds to what is published, until it is published or the caller allowed one
+   * for their own view (DRAFT-HOSTS-1). Always empty for the published view.
    */
   heldBackHosts: z.array(z.string())
 });
 
 export type AppPreviewResponse = z.infer<typeof appPreviewSchema>;
+
+/**
+ * A person allows an outside host for their own view of a draft (DRAFT-HOSTS-1): the draft of
+ * an App, or a Page of a conversation that is no App yet. `fileSetId` is the revision their
+ * preview shows; the host must be one its manifest lists and the frame holds back.
+ */
+export const allowDraftHostRequestSchema = z
+  .object({
+    fileSetId: z.string().min(1).max(200),
+    host: z.string().min(1).max(253)
+  })
+  .strict();
+
+export const allowDraftHostResponseSchema = z.object({
+  host: z.string(),
+  allowed: z.literal(true)
+});
 
 /**
  * What names the frame a call comes from: the file set it shows and the token of its address,
@@ -171,12 +221,78 @@ const pageSessionProof = {
   token: z.string().min(1).max(512)
 };
 
+export const appStorageWriteResponseSchema = z.object({ saved: z.literal(true) }).strict();
+
+export const appStorageWriteRequestSchema = z
+  .object({ ...pageSessionProof, mutation: appStorageMutationSchema })
+  .strict();
+
 export const appSessionContextRequestSchema = z.object(pageSessionProof).strict();
+
+/**
+ * What a preview reports of itself (PREVIEW-STATUS-1), scrubbed and bounded by the interface.
+ * A Page of a conversation reports into its conversation. The draft of an App reports into the
+ * conversation the interface names, when that conversation is about the App; a published App
+ * reports nowhere.
+ */
+export const appPreviewReportRequestSchema = z
+  .object({
+    ...pageSessionProof,
+    conversationId: z.string().min(1).max(200).optional(),
+    report: previewReportSchema
+  })
+  .strict();
+
+/** Whether the report was kept. Nothing is kept for a frame that reports into no conversation. */
+export const appPreviewReportResponseSchema = z.object({ stored: z.boolean() }).strict();
+
+/**
+ * The answer of the person's browser to a capture request of a run (PREVIEW-SEE-1): the picture
+ * of the preview the frame shows, as WebP in base64, or that this browser cannot take one. Only
+ * the person the request asks, from a frame of the requested revision of that conversation.
+ */
+export const appPreviewCaptureAnswerRequestSchema = z
+  .object({
+    ...pageSessionProof,
+    conversationId: z.string().min(1).max(200).optional(),
+    image: z
+      .base64()
+      .max(Math.ceil(PREVIEW_CAPTURE_MAX_BYTES / 3) * 4)
+      .optional(),
+    unavailable: z.literal(true).optional()
+  })
+  .strict()
+  .refine((answer) => (answer.image === undefined) !== (answer.unavailable === undefined), {
+    message: "An answer holds either the picture or that none can be taken"
+  });
+
+/** Whether the answer was taken. A request that was answered, ended or is not the caller's is not. */
+export const appPreviewCaptureAnswerResponseSchema = z.object({ accepted: z.boolean() }).strict();
+
+/** The caller's own capture requests of a conversation that wait for their browser. */
+export const pendingPreviewCapturesSchema = z
+  .object({
+    captures: z.array(z.object({ id: z.string(), fileSetId: z.string() }).strict())
+  })
+  .strict();
 
 /** What each action of the shown manifest would come to for the caller now. */
 export const appSessionContextSchema = z.object({
   can: z.record(z.string(), appActionPermissionSchema)
 });
+
+/**
+ * HTML to PDF for the frame (PDF-1): the document, whole and inline, and how its pages are laid
+ * out. The renderer reaches no network, so whatever the document shows it holds itself or as a
+ * `data:` address. The size is checked again in bytes.
+ */
+export const appPdfRenderRequestSchema = z
+  .object({
+    ...pageSessionProof,
+    html: z.string().min(1).max(HTML_PDF_MAX_HTML_BYTES),
+    options: htmlPdfOptionsSchema.optional()
+  })
+  .strict();
 
 export const appActionCallRequestSchema = z
   .object({
@@ -208,14 +324,120 @@ export const appActionCallResultSchema = z.union([
 ]);
 
 export type AppSessionContextResponse = z.infer<typeof appSessionContextSchema>;
+
+/** What an agent tries one action of an App's draft with: the action's parameters, by name. */
+export const appTryActionRequestSchema = z
+  .object({ input: z.record(z.string(), z.unknown()).default({}) })
+  .strict();
+
+/**
+ * How a try of one action of an App's draft went (DP-2): the answer the button of the draft
+ * gets, with the run it left and where the call went. A `workflow` action names the test run
+ * it started and which revision of the Workflow runs in it; the run goes on after the answer
+ * and is followed with `workflows.get_run` and `workflows.list_step_runs`.
+ */
+export const appTryActionResultSchema = z.object({
+  operationRunId: z.string().optional(),
+  status: z.enum([...APP_ACTION_CALL_STATUSES, "dry_run"]),
+  target: operationTargetSchema.optional(),
+  result: z.unknown().optional(),
+  /** What a simulated call would have done. */
+  message: z.string().optional(),
+  workflowRun: z
+    .object({
+      runId: z.string(),
+      workflow: z.string(),
+      status: z.enum(WORKFLOW_RUN_STATUSES),
+      revision: z.object({
+        kind: z.enum(WORKFLOW_TEST_REVISIONS),
+        number: z.number().int().positive().optional()
+      })
+    })
+    .optional()
+});
+
+export type AppTryActionResult = z.infer<typeof appTryActionResultSchema>;
+
+/** Why one asset of a publish would be refused now: a missing right or a check of the publish. */
+export const appPublishRefusalSchema = z.object({
+  /** `no_grant`, `workflow_not_published`, `workflow_unavailable` and the like. */
+  reason: z.string(),
+  message: z.string(),
+  /** The right the caller lacks, where a right is missing. */
+  right: z.string().optional()
+});
+
+const appPublishReviewItemSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  draftRevision: z.number().int().positive(),
+  publishedRevision: z.number().int().positive().optional(),
+  /** The draft holds changes its published revision does not, or nothing is published yet. */
+  pending: z.boolean(),
+  /** The sentence the person's publish question leads with, for the draft revision. */
+  narrative: publishNarrativeSchema.optional(),
+  /** Who wrote the draft revision, as people read their name. */
+  lastChangedBy: z.string().optional(),
+  /** The path of the page where the person works on it. Only on an entry the reader may read. */
+  href: z.string().optional(),
+  refusals: z.array(appPublishRefusalSchema)
+});
+
+/**
+ * What publishing an App's draft comes to, read before the person is asked (DP-2): the App and
+ * the Workflows it reaches, children before the Workflows that start them, each with its
+ * pending draft, what its publish question says, and what would refuse it. It changes nothing.
+ */
+export const appPublishReviewSchema = z.object({
+  app: appPublishReviewItemSchema,
+  workflows: z.array(
+    appPublishReviewItemSchema.extend({
+      /** The actions of the App's draft that call it. None for a child of another Workflow. */
+      actions: z.array(z.string()),
+      /** The newest test run of the Workflow among its recent runs, by anyone. */
+      lastTestRun: z
+        .object({ runId: z.string(), status: z.enum(WORKFLOW_RUN_STATUSES), at: z.string() })
+        .optional()
+    })
+  ),
+  /**
+   * The Data Stores the App's draft binds whose draft is not published (GOLIVE-1): one Publish
+   * of the App publishes each it names in `dataStores` first and applies its migrations. Each
+   * says the level the store is at, the level the App needs and the migrations it would apply.
+   * A store that is live and still applying migrations the App needs is listed with `pending`
+   * false: it is not named, and the Publish waits for it.
+   */
+  dataStores: z
+    .array(
+      appPublishReviewItemSchema.extend({
+        /** The number of the last migration the store has applied. Zero before the first. */
+        liveLevel: z.number().int().nonnegative(),
+        /** The level the App's manifest asks of the store, where it asks one. */
+        minSchema: z.number().int().positive().optional(),
+        /** The names of the draft's migrations above the live level, in the order they apply. */
+        pendingMigrations: z.array(z.string())
+      })
+    )
+    .default([]),
+  /**
+   * One Publish of the App also publishes the pending Workflow drafts it reaches, when the
+   * publish names them in `workflows` (DP-3). Where false, each pending Workflow is published
+   * before the App, by its own publish.
+   */
+  publishesTogether: z.boolean(),
+  /** Nothing in the review would be refused. */
+  ready: z.boolean()
+});
+
+export type AppPublishReview = z.infer<typeof appPublishReviewSchema>;
 export type AppActionCallResult = z.infer<typeof appActionCallResultSchema>;
 
-export const appActionsListQuerySchema = z
-  .object({
+export const appActionsListQuerySchema = listQuerySchema
+  .extend({
     /**
      * The id of one App. Named, the answer holds that App alone: its draft for whoever writes
      * it, the published revision for everybody else who reads it. Left out, it holds the
-     * published revision of every App the caller reads.
+     * published revisions of one cursor page of Apps the caller reads or uses.
      */
     app: z.string().min(1).max(63).optional()
   })
@@ -233,11 +455,16 @@ export const appActionUnavailableSchema = z.enum([
 
 export type AppActionUnavailable = z.infer<typeof appActionUnavailableSchema>;
 
-/** What every named action of a revision is listed with, whatever its kind. */
-const listedAppAction = {
+/** The catalog a use holder may choose from, without configuration or a call preview. */
+const appActionSummary = {
   name: z.string(),
   effect: z.enum(OPERATION_EFFECTS),
-  description: z.string().optional(),
+  description: z.string().optional()
+};
+
+/** What every named action a reader sees is listed with, whatever its kind. */
+const listedAppAction = {
+  ...appActionSummary,
   /** The operation the action is, as an agent lists it: `app.<id>.<action>`. */
   toolName: z.string(),
   /** What the action takes: its declared parameters, as JSON Schema. */
@@ -250,8 +477,9 @@ const listedAppAction = {
   /**
    * In the draft (ADR-0031): where the caller's next call of the action goes. `live` for a
    * reading action, and for a changing one the caller switched "Run live once" on for;
-   * `dry_run` for any other changing action, which is simulated. Missing for a published
-   * revision, every call of which is live.
+   * `dry_run` for any other changing action, which is simulated; `test` for a `workflow` action,
+   * which starts a test run of the Workflow (DP-1). Missing for a published revision, every
+   * call of which is live.
    */
   target: operationTargetSchema.optional(),
   /** An agent that lists `toolName` carries the action as a tool now. */
@@ -306,14 +534,17 @@ export const appActionsSchema = z.object({
     z.object({
       name: z.string(),
       title: z.string(),
+      scope: assetScopeSchema,
       /** Which revision the actions are read from, and its number. */
       view: appModeSchema,
       revision: z.number().int().positive(),
-      actions: z.array(appActionSchema)
+      /** Readers get the full view; use-only holders get just name, description and effect. */
+      actions: z.array(z.union([appActionSchema, z.strictObject(appActionSummary)]))
     })
   ),
-  /** More Apps are published than one answer lists. The answer holds the first by name. */
-  truncated: z.boolean()
+  /** Kept for existing readers; true while another cursor page follows. */
+  truncated: z.boolean(),
+  nextCursor: z.string().optional()
 });
 
 export type AppActions = z.infer<typeof appActionsSchema>;

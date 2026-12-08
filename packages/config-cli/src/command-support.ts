@@ -1,15 +1,22 @@
-import { BODY_TOO_LARGE_REASON, UNKNOWN_OPERATION_REASON } from "@work-shape/catalyst-api-contract";
+import {
+  BODY_TOO_LARGE_REASON,
+  UNKNOWN_OPERATION_REASON,
+  type AssetSummary
+} from "@work-shape/catalyst-api-contract";
 import {
   CONFIG_ASSET_KINDS,
   agentConfigSchema,
+  isRecord,
   skillConfigSchema,
   type AgentConfig,
   type SkillConfig
 } from "@work-shape/catalyst-asset-schemas";
-import { createHash } from "node:crypto";
+import { sha256Hex as assetHash } from "./sha256";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { ConfigApiError, createConfigApi, type ConfigApi } from "./api";
+import { refuseLinks, writeFolderFiles, sha256 } from "./asset-folder";
+import { extraHashes, fileBytes, folderHashes, type SkillFolderFile } from "./skill-folder";
 import { credentialOrigin, readStoredCredential } from "./credentials";
 import { readConfigCliEnv, type ConfigCliEnv } from "./env";
 import {
@@ -20,6 +27,7 @@ import {
   type GuardrailDefinition
 } from "./guardrail-files";
 import {
+  CANONICAL_FORM_VERSION,
   canonicalizeSkillConfig,
   serializeAgentYaml,
   serializeSkillMarkdown,
@@ -48,6 +56,8 @@ export interface ConfigCommandOptions {
   instance?: string;
   force?: boolean;
   prune?: boolean;
+  /** On push: publish each agent draft the push wrote. */
+  publish?: boolean;
   only?: string[];
   /** The workspace `pull` binds the working copy to, or finds it bound to. */
   workspace?: string;
@@ -118,10 +128,11 @@ export function workingCopyKinds(
 /** How many assets are read from the instance side by side in one pull. */
 const PULL_CONCURRENCY = 8;
 
-type AssetDefinition =
+type AssetDefinition = { folderFiles?: SkillFolderFile[] } & (
   | { kind: "agent"; config: AgentConfig }
   | { kind: "skill"; config: SkillConfig }
-  | { kind: "guardrail"; config: GuardrailDefinition };
+  | { kind: "guardrail"; config: GuardrailDefinition }
+);
 
 /** One asset as the instance lists it: its place and its revision, without its content. */
 export interface RemoteAsset {
@@ -133,6 +144,29 @@ export interface RemoteAsset {
   revision: number;
   /** The listing marks the instance's default agent. */
   isDefault?: true;
+  /** An agent's pending draft, as the listing names it to a holder of `agent.write`. */
+  draft?: AgentDraftSummary;
+}
+
+/** A pending agent draft: its revision, the live revision it was written on, who and when. */
+export type AgentDraftSummary = NonNullable<AssetSummary["agentDraft"]>;
+
+/** Who wrote a draft last, in the words a person reads. */
+/** What a write without `skill.publish` did (SKILL-LIVE-1). */
+export function filedForApproval(subject: string, requestId: string, live: number): string {
+  return `${subject}: not live. Filed for approval as request ${requestId}, because this key or account may not publish it; live revision ${live} is unchanged until a holder of skill.approve approves it in the Inbox.`;
+}
+
+export function formatDraftAuthor(author: AgentDraftSummary["author"]): string {
+  if (author.release) return "a release push";
+  const person =
+    author.displayLabel ?? (author.userId === undefined ? "somebody" : "an account that is gone");
+  return author.conversationId === undefined ? person : `${person} through the Build Agent`;
+}
+
+/** "draft revision 4 by Kai at 2026-10-17T12:00:00.000Z" */
+export function formatDraft(draft: AgentDraftSummary): string {
+  return `draft revision ${draft.revision} by ${formatDraftAuthor(draft.author)} at ${draft.updatedAt}`;
 }
 
 export type FetchedAsset = RemoteAsset & AssetDefinition;
@@ -141,7 +175,7 @@ export type LocalAsset = { key: string; name: string; contents: string } & Asset
 
 /**
  * The instance's config version and default agent. Only a reader of every agent and skill may
- * read them, so a working copy of one Namespace or of one workspace reads neither and knows
+ * read them, so a working copy of one workspace reads neither and knows
  * only its assets.
  */
 export async function readInstanceOverview(
@@ -151,20 +185,14 @@ export async function readInstanceOverview(
   return holdsWholeInstance(instance) ? api.getOverview() : {};
 }
 
-/** What a batch of the working copy names as its place: its Namespace or its workspace. */
-export function batchScope(instance: ManifestInstance): {
-  namespace?: string;
-  workspaceId?: string;
-} {
-  return {
-    ...(instance.namespace === undefined ? {} : { namespace: instance.namespace }),
-    ...(instance.workspace === undefined ? {} : { workspaceId: instance.workspace })
-  };
+/** What a batch of the working copy names as its place: its workspace, if it has one. */
+export function batchScope(instance: ManifestInstance): { workspaceId?: string } {
+  return instance.workspace === undefined ? {} : { workspaceId: instance.workspace };
 }
 
-/** A working copy of the instance's own assets as a whole: bound to no Namespace or workspace. */
+/** A working copy of the instance's own assets as a whole: bound to no workspace. */
 export function holdsWholeInstance(instance: ManifestInstance): boolean {
-  return instance.namespace === undefined && instance.workspace === undefined;
+  return instance.workspace === undefined;
 }
 
 /**
@@ -187,7 +215,8 @@ export async function listRemoteAssets(
         name: asset.name,
         id: asset.id,
         revision: asset.revision,
-        ...(asset.isDefault ? { isDefault: true as const } : {})
+        ...(asset.isDefault ? { isDefault: true as const } : {}),
+        ...(asset.agentDraft === undefined ? {} : { draft: asset.agentDraft })
       });
     }
   }
@@ -199,14 +228,39 @@ export async function fetchRemoteAsset(
   kind: AssetKindName,
   name: string
 ): Promise<FetchedAsset | undefined> {
-  const asset = await api.getAsset(kind, name);
-  return (
-    asset &&
-    readDefinition(
-      { key: `${kind}:${name}`, kind, name, id: asset.id, revision: asset.revision },
-      asset.config
-    )
-  );
+  let asset = await api.getAsset(kind, name);
+  if (asset?.kind === "skill" && skillConfigSchema.parse(asset.config).files?.length) {
+    asset = await api.getAsset(kind, name, true);
+    if (!asset || asset.filesOmitted || asset.files === undefined)
+      throw new Error(`The skill '${name}' cannot be read with all its files.`);
+    for (const file of asset.files) {
+      const bytes =
+        file.base64 === undefined
+          ? Buffer.from(file.text ?? "", "utf8")
+          : Buffer.from(file.base64, "base64");
+      if (sha256(bytes) !== file.sha256)
+        throw new Error(
+          `The file '${file.path}' did not arrive as the instance holds it (its SHA-256 differs). Pull again.`
+        );
+    }
+  }
+  return asset
+    ? {
+        ...readDefinition(
+          { key: `${kind}:${name}`, kind, name, id: asset.id, revision: asset.revision },
+          asset.config
+        ),
+        ...(asset.files === undefined
+          ? {}
+          : {
+              folderFiles: asset.files.map((file) =>
+                file.base64 === undefined
+                  ? { path: file.path, text: file.text ?? "" }
+                  : { path: file.path, base64: file.base64 }
+              )
+            })
+      }
+    : undefined;
 }
 
 /** A definition read with the schema of its kind, at the place and revision it was found. */
@@ -243,6 +297,13 @@ export function bundleOf(assets: readonly AssetDefinition[]): WorkingCopyBundle 
   return {
     agents: assets.flatMap((asset) => (asset.kind === "agent" ? [asset.config] : [])),
     skills: assets.flatMap((asset) => (asset.kind === "skill" ? [asset.config] : [])),
+    skillFiles: Object.fromEntries(
+      assets.flatMap((asset) =>
+        asset.kind === "skill" && asset.folderFiles !== undefined
+          ? [[asset.config.name, asset.folderFiles]]
+          : []
+      )
+    ),
     guardrails: assets.flatMap((asset) => (asset.kind === "guardrail" ? [asset.config] : []))
   };
 }
@@ -339,7 +400,12 @@ export function assetEntries(bundle: WorkingCopyBundle): LocalAsset[] {
       key: `skill:${skill.name}`,
       kind: "skill" as const,
       name: skill.name,
-      contents: assetContents({ kind: "skill", config: skill }),
+      folderFiles: bundle.skillFiles?.[skill.name],
+      contents: assetContents({
+        kind: "skill",
+        config: skill,
+        folderFiles: bundle.skillFiles?.[skill.name]
+      }),
       config: skill
     })),
     ...bundle.guardrails.map((guardrail) => ({
@@ -361,6 +427,7 @@ export function assetContents(asset: AssetDefinition): string {
       // Match the root serializer/parser, which trims surrounding Markdown whitespace.
       return JSON.stringify({
         ...canonicalizeSkillConfig(asset.config),
+        ...(skillExtraHashes(asset) === undefined ? {} : { files: skillExtraHashes(asset) }),
         content: asset.config.content.trim()
       });
     case "guardrail": {
@@ -372,7 +439,19 @@ export function assetContents(asset: AssetDefinition): string {
   }
 }
 
+/** The stable identity of non-resource bytes, independent of transport and media type. */
+function skillExtraHashes(asset: AssetDefinition): Record<string, string> | undefined {
+  if (asset.kind !== "skill") return undefined;
+  const hashes = extraHashes(
+    asset.folderFiles === undefined
+      ? Object.fromEntries((asset.config.files ?? []).map((file) => [file.path, file.sha256]))
+      : folderHashes(asset.folderFiles)
+  );
+  return Object.keys(hashes).length ? hashes : undefined;
+}
+
 /** The value with the keys of every object in it sorted, so the order of a file is no edit. */
+// Baseline JSON.stringify orders numeric keys numerically and omits undefined fields; core canonicalJson does neither.
 function sortKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sortKeys);
   if (!isRecord(value)) return value;
@@ -386,10 +465,31 @@ function sortKeys(value: unknown): unknown {
 export async function replaceSkillPackage(
   skillFilePath: string,
   skill: SkillConfig,
-  provenance: AssetProvenance
+  provenance: AssetProvenance,
+  files?: SkillFolderFile[]
 ): Promise<void> {
+  // The canonical skills parent and target must be real directories. The working-copy
+  // root may itself live below an OS alias, such as macOS /var -> /private/var.
+  await refuseLinks(dirname(dirname(skillFilePath)), false);
+  await refuseLinks(dirname(skillFilePath));
+  if (
+    files?.some((file) =>
+      [".catalyst-state.json", ".catalyst-skill.json"].includes(basename(file.path))
+    )
+  )
+    throw new Error("The instance named a reserved skill state file.");
   await replaceFolder(dirname(skillFilePath), `skill package '${skill.name}'`, (directory) =>
-    writeSkillPackage(directory, skill, provenance)
+    files === undefined
+      ? writeSkillPackage(directory, skill, provenance)
+      : writeFolderFiles(
+          directory,
+          files.map((file) => ({
+            ...file,
+            sha256: sha256(fileBytes(file)),
+            bytes: fileBytes(file).length,
+            contentType: "application/octet-stream"
+          }))
+        ).then(() => undefined)
   );
 }
 
@@ -542,14 +642,23 @@ export async function connectApi(
 /** The selected instance and the workspace its working copy is bound to. */
 export async function openInstance(
   options: ConfigCommandOptions
-): Promise<{ api: ConfigApi; workspace: string | undefined }> {
+): Promise<{ api: ConfigApi; workspace: string | undefined; url: string }> {
   const manifest = await readManifestIfPresent(resolveWorkingDir(options));
   const instance = await resolveInstance(manifest, options);
-  return { api: await connectApi(instance.url, options), workspace: instance.workspace };
+  return {
+    api: await connectApi(instance.url, options),
+    workspace: instance.workspace,
+    url: instance.url
+  };
 }
 
-export function assetHash(contents: string): string {
-  return createHash("sha256").update(contents).digest("hex");
+export { assetHash };
+
+export interface RecordedRevision {
+  id: string;
+  revision: number;
+  draftRevision?: number | null;
+  draftPushed?: true;
 }
 
 export async function recordBaseline(
@@ -557,8 +666,11 @@ export async function recordBaseline(
   instanceKey: string,
   version: number,
   bundle: WorkingCopyBundle,
-  /** The asset each written or pulled definition is, and the revision it is at. */
-  revisions: Record<string, { id: string; revision: number }> | undefined,
+  /**
+   * The asset each written or pulled definition is, and the revision it is at; for an agent
+   * also the draft revision seen, and whether the content recorded is that pushed draft's.
+   */
+  revisions: Record<string, RecordedRevision> | undefined,
   fullPull: boolean,
   defaultAgentName?: string | null,
   /** The assets that are deleted on the instance, each with the revision of its delete. */
@@ -576,7 +688,12 @@ export async function recordBaseline(
     for (const asset of assetEntries(bundle)) {
       const written = revisions[asset.key];
       if (written !== undefined) {
-        baseline.assets[asset.key] = { ...written, hash: assetHash(asset.contents) };
+        baseline.assets[asset.key] = {
+          ...written,
+          canonicalFormVersion: CANONICAL_FORM_VERSION,
+          hash: assetHash(asset.contents),
+          ...(asset.folderFiles === undefined ? {} : { files: folderHashes(asset.folderFiles) })
+        };
       }
     }
     const deleted: Record<string, DeletedAssetBaseline> = fullPull ? {} : { ...previous?.deleted };
@@ -643,14 +760,26 @@ export function formatCommandError(error: unknown): string {
     if (error.status === 404 && reason === UNKNOWN_OPERATION_REASON) {
       return "This instance does not serve the asset operations this CLI uses. Upgrade the instance, or use the CLI of its release.";
     }
-    return `${error.code ? `${error.code}: ` : ""}${error.message}`;
+    const hint = keyScopeHint(error);
+    return `${error.code ? `${error.code}: ` : ""}${error.message}${hint ? `\n${hint}` : ""}`;
   }
   return error instanceof Error ? error.message : String(error);
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+/**
+ * What to do where the instance refused a call because the key does not carry a right its
+ * owner holds (`outside_key_scope`): a key carries only the rights ticked when it was issued,
+ * so a right given to its owner since then is missing from it, and a new key carries it.
+ * Nothing for any other refusal.
+ */
+export function keyScopeHint(error: ConfigApiError): string | undefined {
+  const details = isRecord(error.details) ? error.details : undefined;
+  if (error.status !== 403 || details?.reason !== "outside_key_scope") return undefined;
+  const right = typeof details.action === "string" ? ` '${details.action}'` : "";
+  return `Your account holds the right${right}, but this API key does not carry it: a key carries only the rights ticked when it was issued, so a right you were given after that is missing from it. Run 'catalyst login' and confirm a new key with the right ticked; it replaces the saved key. Where CATALYST_API_KEY is set, create a new key in Settings > API keys and set that instead.`;
 }
+
+export { isRecord } from "@work-shape/catalyst-asset-schemas";
 
 export function writeOutput(options: ConfigCommandOptions, text: string): void {
   (options.stdout ?? ((value) => process.stdout.write(value)))(`${text}\n`);

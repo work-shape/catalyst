@@ -3,6 +3,11 @@
  * asset model: a working copy, the command line tool and the instance read the same types.
  */
 
+import type { StarterIconName } from "./starter-icons";
+
+/** The configuration rights reported for an asset; publish applies to draft/published kinds. */
+export const ASSET_ACCESS_VERBS = ["read", "write", "delete", "publish"] as const;
+
 export const localeCodes = ["en", "de"] as const;
 
 export type LocaleCode = (typeof localeCodes)[number];
@@ -20,6 +25,8 @@ export type ReasoningEffortConfig = (typeof REASONING_EFFORTS)[number];
 export interface AgentInitialPromptConfig {
   title: LocalizedStringConfig;
   prompt: LocalizedStringConfig;
+  /** The icon on the starter's card. Missing means the icon of an author's request. */
+  icon?: StarterIconName;
 }
 
 export interface AgentConfig {
@@ -29,10 +36,17 @@ export interface AgentConfig {
   welcomeMessage?: LocalizedStringConfig;
   welcomeSubtitle?: LocalizedStringConfig;
   instructions: string;
+  /** What the instance adds after the instructions of an agent that ships with the platform. */
+  additionalInstructions?: string;
   modelProviderId?: string;
   modelBindingId?: string;
   reasoningEffort?: ReasoningEffortConfig;
   fastMode?: boolean;
+  /**
+   * Whether a run of the agent goes on on its model binding's `fallback` when that binding is
+   * rate-limited or down. Unset is on.
+   */
+  useModelFallback?: boolean;
   /** Bindings users may pick for this agent in the chat, besides its own `modelBindingId`. */
   userSelectableModelBindingIds?: string[];
   /**
@@ -42,13 +56,39 @@ export interface AgentConfig {
   modelReasoningEfforts?: Record<string, ReasoningEffortConfig>;
   maxSteps?: number;
   toolNames: string[];
+  /**
+   * Whether a run its person starts in their own private chat is offered the tools of the MCP
+   * servers that person added for themselves, in the group "Deine MCP-Server" (PMCP-4). Unset
+   * is on; `false` keeps outside tools away from an agent whose instructions must not meet them.
+   */
+  ownServers?: boolean;
+  /**
+   * Which of its person's own connected Connections a run its person starts in their own
+   * private chat is offered, beside the tools it lists (PCONN-FOLLOW): `all` (unset), `none`, or
+   * those named. An agent built for one purpose sets `none` or a list.
+   */
+  personalConnections?: "all" | "none" | string[];
+  /**
+   * The other agents this agent may start as subagents with `run_agent`, besides itself, or
+   * `"*"` for every agent (CR-3m). Each is started only where the person may use it in the
+   * conversation's workspace.
+   */
+  subagentNames?: string[] | "*";
   skillNames: string[];
   /**
    * The Knowledge Bases the agent answers from, by id. However many it lists, the agent has one
-   * tool over all of them, `knowledge.query`. Missing means none.
+   * tool over those of tables, `knowledge.query`, and one over those of documents,
+   * `knowledge.search`. Missing means none.
    */
   knowledgeBases?: string[];
   initialPrompts: AgentInitialPromptConfig[];
+  /**
+   * An agent that ships with the platform: its fields as the release shipped them last. Only
+   * the release seed writes it; every other write keeps it as stored.
+   */
+  shipped?: Record<string, unknown>;
+  /** The shipped fields the instance changed and a release then shipped anew. */
+  shippedNewer?: string[];
 }
 
 export interface SkillConfig {
@@ -100,7 +140,12 @@ export interface SkillFileEntry {
 /** How many starters one skill carries at most. */
 export const SKILL_STARTERS_MAX = 2;
 /** How many starters the empty chat shows for one agent at most. */
-export const AGENT_STARTERS_MAX = 4;
+export const AGENT_STARTERS_MAX = 12;
+/**
+ * How many of its skills' starters an agent without prompts of its own shows: as many as the
+ * empty chat shows before "More". Only an author's own prompts go beyond it.
+ */
+export const SKILL_STARTERS_FILL = 9;
 /** The most characters a starter's `title` and its `hint` hold, in each language. */
 export const SKILL_STARTER_LINE_MAX_LENGTH = 60;
 
@@ -143,3 +188,6 @@ export interface SkillResourceConfig {
   mediaType: SkillResourceMediaType;
   content: string;
 }
+
+/** Ordered from the narrowest App audience to the widest. */
+export const APP_AUDIENCES = ["self", "workspace", "instance"] as const;

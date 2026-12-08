@@ -47,6 +47,17 @@ export const platformAssetKindSchema = z.object({
   principalActions: z.array(z.string()).optional(),
   /** The file of a `files` kind that holds its manifest. */
   manifestFile: z.string().optional(),
+  /** Operator source bounds for Workflows; the names are release settings. */
+  source: z
+    .object({
+      fileBytes: z.number().int().positive(),
+      files: z.number().int().positive(),
+      treeBytes: z.number().int().positive(),
+      historyBytes: z.number().int().positive(),
+      cacheBytes: z.number().int().positive()
+    })
+    .optional(),
+  repository: z.boolean().optional(),
   /** What a write of a `files` kind is held to, by the names of the limits. */
   limits: z
     .object({
@@ -59,13 +70,6 @@ export const platformAssetKindSchema = z.object({
     .optional()
 });
 
-/** A Namespace the caller holds a right in, with the actions that right covers there. */
-export const platformContextNamespaceSchema = z.object({
-  prefix: z.string(),
-  displayName: z.string(),
-  actions: z.array(z.string())
-});
-
 /** A workspace and the actions the caller can use on what it owns. */
 export const platformContextWorkspaceSchema = z.object({
   id: z.string(),
@@ -73,12 +77,24 @@ export const platformContextWorkspaceSchema = z.object({
   kind: z.enum(COLLABORATION_WORKSPACE_KINDS),
   /** The caller is a member: a new agent it makes there starts offered there. */
   member: z.boolean(),
-  actions: z.array(z.string())
+  actions: z.array(z.string()),
+  /**
+   * The use level a personal key limited to this workspace can carry: the use rights the
+   * caller may hand on there. An issuance choice for the key screen, as `useActions` of the
+   * context. Absent from instances before it was added.
+   */
+  useActions: z.array(z.string()).optional()
 });
 
 /** Where a caller is and what it can do there: the first read of an outside editor. */
 export const platformContextSchema = z.object({
-  instance: z.object({ id: z.string(), name: z.string() }),
+  instance: z.object({
+    id: z.string(),
+    name: z.string(),
+    // Older v1 instances omit schedule metadata; current instances always supply both.
+    timeZone: z.string().optional(),
+    timeZoneDefaulted: z.boolean().optional()
+  }),
   release: z.object({
     version: z.string(),
     /**
@@ -90,7 +106,7 @@ export const platformContextSchema = z.object({
   kinds: z.array(platformAssetKindSchema),
   /**
    * The actions of the listed kinds the caller can use on the instance's own assets as a
-   * whole, whatever their names. A right in one Namespace or on one asset is not among them.
+   * whole, whatever their names. A right in one workspace or on one asset is not among them.
    */
   actions: z.array(z.string()),
   /**
@@ -101,10 +117,24 @@ export const platformContextSchema = z.object({
   assetActions: z.array(z.string()),
   /**
    * The rights over the instance itself the caller holds that no asset kind carries and no
-   * legacy key names, such as `service_principals.manage`.
+   * legacy key names, narrowed to operations this credential can call, such as
+   * `service_principals.manage`.
    */
   instanceActions: z.array(z.string()),
-  namespaces: z.array(platformContextNamespaceSchema),
+  /**
+   * The use level a personal key can carry, of the rights the caller holds somewhere: on the
+   * instance, in a workspace or on one asset. Only the rights of kinds the instance
+   * runs are named. These are issuance choices for the key screen, not this credential's
+   * rights (CLI-PUBLISH-USE).
+   */
+  useActions: z.array(z.string()),
+  /**
+   * The reading, writing, deleting and publishing rights a personal key can carry, of the
+   * rights the caller holds somewhere, as `useActions`. The key screen offers these and no
+   * others; a connect code's key starts with them and the use level ticked. These are issuance
+   * choices, not this credential's rights.
+   */
+  authoringActions: z.array(z.string()),
   /**
    * The workspaces whose own assets the caller can use an action of a listed kind on, each
    * with those actions: through a membership, a grant on the workspace or a right on the
@@ -114,10 +144,27 @@ export const platformContextSchema = z.object({
   /**
    * The section rows of the interface's sidebar that are there for the caller, of those that
    * belong to no workspace. `workflows`: the module is on, and the caller is listed at least
-   * one Workflow by `workflows.list` or holds `workflow.write` on the instance, in a Namespace
-   * or on one Workflow. A member is never shown an empty row; whoever may build one is.
+   * one Workflow by `workflows.list` or holds `workflow.write` on the instance or on one
+   * Workflow. A member is never shown an empty row; whoever may build one is.
    */
   visibleSections: z.array(z.enum(["workflows"]))
 });
 
 export type PlatformContext = z.infer<typeof platformContextSchema>;
+
+/** The release docs index, or one page exactly as stored in the release skill. */
+export const platformDocsQuerySchema = z.object({ page: z.string().optional() });
+const docsReleaseSchema = z.object({ version: z.string() });
+export const platformDocsSchema = z.union([
+  z.object({
+    release: docsReleaseSchema,
+    pages: z.array(z.object({ path: z.string(), title: z.string(), description: z.string() }))
+  }),
+  z.object({
+    release: docsReleaseSchema,
+    path: z.string(),
+    title: z.string(),
+    markdown: z.string()
+  })
+]);
+export type PlatformDocs = z.infer<typeof platformDocsSchema>;

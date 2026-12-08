@@ -5,18 +5,15 @@ import {
   CONFIG_ASSET_KINDS,
   MODEL_USAGE_TIERS,
   OPERATION_EFFECTS,
-  PROVIDER_REGIONS,
+  providerRegionSchema,
   REASONING_EFFORTS,
   THEME_MODE_PREFERENCES,
   TOOL_GROUPS,
-  WORKSPACE_SECTIONS,
-  localeCodes
+  WORKSPACE_SECTIONS
 } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
 import { auditActorSchema } from "./identity";
-import { timestampSchema } from "./shared";
-
-export const localeCodeSchema = z.enum(localeCodes);
+import { localeCodeSchema, timestampSchema } from "./shared";
 
 export const localizationSchema = z.object({
   locale: localeCodeSchema,
@@ -32,11 +29,12 @@ export const reasoningEffortSchema = z.enum(REASONING_EFFORTS);
  */
 export const userModelPreferenceSchema = z.object({
   modelBindingId: z.string().min(1).optional(),
+  /** Effort picks by the binding id of the model each was made for. */
   reasoningEfforts: z.record(z.string().min(1), reasoningEffortSchema)
 });
 export const modelUsageTierSchema = z.enum(MODEL_USAGE_TIERS);
 /** Where a model's provider processes data. Absent for a provider inside the instance. */
-export const modelRegionSchema = z.enum(PROVIDER_REGIONS);
+export const modelRegionSchema = providerRegionSchema;
 
 export const agentEditableFieldSchema = z.enum(AGENT_EDITABLE_FIELDS);
 
@@ -104,21 +102,48 @@ export const safeConfigSchema = z.object({
     /** Absent in the answer of an API from before the setting; the interface reads that as false. */
     extendOnActivity: z.boolean().optional(),
     auditDays: z.number(),
-    allowUserDelete: z.boolean()
+    allowUserDelete: z.boolean(),
+    /** Absent in the answer of an API from before feedback. */
+    feedbackDays: z.number().optional()
   }),
   usage: z.object({
     safeguards: z.object({
       modelCallsPerDay: z.number().optional(),
       tokensPerDay: z.number().optional(),
       tokensPerMonth: z.number().optional()
-    })
+    }),
+    /** The context indicator shows what the conversation has cost so far (LU-7). Absent before. */
+    showConversationCost: z.boolean().optional()
   }),
   /** What a generated view may load besides the instance's own view runtime. */
-  views: z.object({ allowedScriptSrc: z.array(z.string()) }).default({ allowedScriptSrc: [] }),
+  views: z
+    .object({ allowedScriptSrc: z.array(z.string()) })
+    .default(() => ({ allowedScriptSrc: [] })),
   /** Hosts a link in a reply or a Markdown file preview may point to besides the instance. */
-  replies: z.object({ allowedLinkHosts: z.array(z.string()) }).default({ allowedLinkHosts: [] }),
+  replies: z
+    .object({ allowedLinkHosts: z.array(z.string()) })
+    .default(() => ({ allowedLinkHosts: [] })),
   /** Every module of the product with its state on this instance. */
   modules: z.record(z.string(), z.object({ enabled: z.boolean() })).default({}),
+  /** Written feedback on agent messages: whether the comment may carry its exchange. */
+  feedback: z.object({ exchangeSnapshot: z.boolean() }).optional(),
+  /**
+   * Whether a run that failed for a platform reason offers a report to the operator: release
+   * config names a support address and the instance sends platform mail. Absent in the answer
+   * of an API from before the report; the interface reads that as false.
+   */
+  platformReport: z.object({ available: z.boolean() }).optional(),
+  /**
+   * Knowledge Bases on this instance. `semanticSearch`: the knowledge module is on and release
+   * config names a default embedding binding, so a Knowledge Base can search by meaning; a new
+   * one made in the interface then starts with `[semantic, keyword]`, else with `[keyword]`.
+   */
+  knowledge: z.object({ semanticSearch: z.boolean() }).optional(),
+  /**
+   * Speech to text in the composer (STT-1): on where release config has a transcription
+   * binding. Absent in the answer of an API from before it; the interface reads that as off.
+   */
+  transcription: z.object({ enabled: z.boolean() }).optional(),
   /** Derived from `modules` for one transition release. */
   features: z.object({
     attachments: z.object({
@@ -160,6 +185,12 @@ export const safeConfigSchema = z.object({
           vendor: z.string().optional(),
           description: z.string().optional(),
           region: modelRegionSchema.optional(),
+          /**
+           * Set where the model's region is not one the instance allows for data from personal
+           * connections. In a conversation that holds such data the model cannot be chosen, and a
+           * run on it is refused with `personal_data_model_region`.
+           */
+          personalDataBlocked: z.literal(true).optional(),
           usageTier: modelUsageTierSchema.optional(),
           /** The effort a run uses when the user picks none. */
           reasoningEffort: reasoningEffortSchema.optional(),
@@ -178,12 +209,14 @@ export const safeConfigSchema = z.object({
       initialPrompts: z.array(
         z.object({
           title: z.string(),
-          prompt: z.string()
+          prompt: z.string(),
+          /** A name of the starter icons the author chose. Missing means the usual icon. */
+          icon: z.string().optional()
         })
       ),
       /**
        * What the empty chat offers as first requests: the starters of the agent's skills that
-       * name no tool the agent lacks, the skills in the agent's order, at most four. Choosing
+       * name no tool the agent lacks, the skills in the agent's order, as many as the agent's own requests leave of twelve. Choosing
        * one fills the composer with `prompt` and sends nothing.
        */
       starters: z
@@ -216,6 +249,21 @@ export const safeConfigSchema = z.object({
             tools: z.array(z.object({ toolName: z.string(), effect: z.enum(OPERATION_EFFECTS) }))
           })
         )
+        .optional(),
+      /**
+       * The Knowledge Bases the agent answers from that the caller may read, in the agent's
+       * order: the id, the name people read and a short description. The empty chat shows
+       * them, so a person sees what the agent can answer from. Nothing else of a Knowledge
+       * Base travels here.
+       */
+      knowledgeBases: z
+        .array(
+          z.object({
+            name: z.string(),
+            title: z.string(),
+            description: z.string().optional()
+          })
+        )
         .optional()
     })
   ),
@@ -227,13 +275,19 @@ export const collaborationWorkspaceAgentsSchema = z.object({
   /**
    * The section rows of the interface's sidebar that are there for the caller in this
    * workspace. `agents`: at least two agents are available here, counted over every page, or
-   * the caller holds `agent.write` on the instance, in a Namespace or on one agent. With one
+   * the caller holds `agent.write` on the instance, in the workspace or on one agent. With one
    * agent there is nothing to choose: New chat starts a conversation with it. `apps`: the
    * Apps module is on, and `assets.list` lists the caller an App of this workspace or the
    * caller holds `app.write` in it or on one of its Apps. A member is never shown an empty row.
    */
   visibleSections: z.array(z.enum(WORKSPACE_SECTIONS)),
   items: safeConfigSchema.shape.agents,
+  /**
+   * The caller's own agents ("Nur ich"), offered in no workspace: the caller chooses one only in
+   * a chat they created that nobody else reads, which it then marks as personal. Never listed
+   * for a key, an embedding host or a service principal.
+   */
+  ownChatAgents: safeConfigSchema.shape.agents.optional(),
   nextCursor: z.string().optional()
 });
 
@@ -243,13 +297,20 @@ export const configAssetKindSchema = z.enum(CONFIG_ASSET_KINDS);
 
 export const agentAvailabilitySchema = z.object({
   mode: z.enum(AGENT_AVAILABILITY_MODES),
+  /** With `selected` and `all_except`: whether the agent is available in Personal Workspaces. */
   personalWorkspaces: z.boolean(),
+  /**
+   * With `selected`: the Shared Workspaces the agent is available in. With `all_except`: the
+   * Shared Workspaces it is not available in; every other one, also one made later, offers it.
+   */
   collaborationWorkspaceIds: z.array(z.string())
 });
 
 export const administeredCollaborationWorkspaceSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** The default agent the workspace names for itself; left out, it follows the instance's. */
+  defaultAgentName: z.string().optional(),
   createdAt: timestampSchema
 });
 
@@ -260,7 +321,7 @@ export const configAssetSummarySchema = z.object({
   name: z.string(),
   revision: z.number().int().positive(),
   updatedAt: timestampSchema,
-  // Agents only. An agent without availability is hidden in every workspace.
+  // Workspace availability of kinds that support it; no record grants no workspace use.
   availability: agentAvailabilitySchema.optional()
 });
 
@@ -270,16 +331,18 @@ export const configAssetConfigSchema = z.record(z.string(), z.unknown());
 
 export const configAssetRevisionSchema = z.object({
   /**
-   * The id of the asset the revision counts. It stays the same from the first revision to
-   * the delete and across a name that is created again, so a caller that keeps it knows a
-   * later asset of the same name and number for another one.
+   * The identity of the asset the revision counts. An App deleted and created again under
+   * the same name has another id, even when its revision numbers start at 1 again.
    */
   assetId: z.string(),
   revision: z.number().int().positive(),
   operation: z.enum(CONFIG_ASSET_CHANGE_OPERATIONS),
   config: configAssetConfigSchema.nullable(),
   actor: auditActorSchema.nullable(),
-  /** Where the revision came from: the approval that applied it, or the Page it copies. */
+  /**
+   * Where the revision came from: the approval that applied it, the Page it copies, or the
+   * agent of a conversation that wrote it for the person in `actor`.
+   */
   origin: z
     .discriminatedUnion("kind", [
       z.object({ kind: z.literal("approval_request"), requestId: z.string(), summary: z.string() }),
@@ -288,12 +351,35 @@ export const configAssetRevisionSchema = z.object({
         conversationId: z.string(),
         pageId: z.string(),
         /** The number of the Page revision the files were copied from. */
-        fileSetNumber: z.number().int().positive()
+        fileSetNumber: z.number().int().positive(),
+        /** The conversation's agent saved the Page, not a person from its preview. */
+        byAgent: z.literal(true).optional(),
+        agentDisplayName: z.string().optional()
+      }),
+      z.object({
+        kind: z.literal("agent_run"),
+        conversationId: z.string(),
+        agentDisplayName: z.string().optional()
       })
     ])
     .optional(),
   globalVersion: z.number().int().positive(),
   createdAt: timestampSchema
+});
+
+/**
+ * One publish of an asset with a draft: what members call a version, numbered from 1 per
+ * asset. A publish of an earlier revision is a version of its own.
+ */
+export const configAssetPublicationSchema = z.object({
+  number: z.number().int().positive(),
+  /** The revision the publish made live. */
+  revision: z.number().int().positive(),
+  /** Null where it is not known, as for a publish from before the versions were recorded. */
+  actor: auditActorSchema.nullable(),
+  /** Absent where the historical publish time is unknown. */
+  publishedAt: timestampSchema.optional(),
+  note: z.string().optional()
 });
 
 /** Where the agent page shows a tool among the instance's tools; `instance` is its own tools. */
@@ -342,7 +428,9 @@ export const configAssetReferencesSchema = z.object({
       id: z.string(),
       model: z.string(),
       /** The name people read, when release config gives one. */
-      label: z.string().optional()
+      label: z.string().optional(),
+      /** The binding that answers when this one is overloaded or down, where it names one. */
+      fallback: z.string().optional()
     })
   ),
   fastModeModelBindingIds: z.array(z.string()),
@@ -355,8 +443,6 @@ export const configAssetReferencesSchema = z.object({
    * still names one shows it as unavailable, so it can be removed.
    */
   unavailableTools: z.array(unavailableToolSchema).optional(),
-  /** @deprecated Use unavailableTools. Kept for existing agent editors. */
-  moduleOffTools: z.array(z.object({ name: z.string(), module: z.string() })).optional(),
   /**
    * What the platform tells every agent before its own instructions, read-only: the rules
    * every agent gets, and the orientation an agent gets whose tools name one of `toolNames`.
@@ -369,6 +455,33 @@ export const configAssetReferencesSchema = z.object({
     })
     .optional()
 });
+
+/**
+ * One package of what this instance's agents can be given, as Studio's "Fähigkeiten" page shows
+ * it (TOOLS-2): what no module owns (`general`), one module, or the instance's own tools (`own`).
+ */
+export const capabilityPackageSchema = z.object({
+  kind: z.enum(["general", "module", "own"]),
+  /** The module, for a package of `kind` module. */
+  module: z.string().optional(),
+  /** False for a module that is off. Only a reader who manages users is told of one. */
+  enabled: z.boolean(),
+  tools: z.array(agentToolReferenceSchema),
+  /** The skills the release ships with the package. */
+  skills: z.array(
+    z.object({
+      name: z.string(),
+      title: z.string(),
+      summary: z.string().optional(),
+      /** A key of the icon registry of the UI library. */
+      icon: z.string().optional()
+    })
+  ),
+  /** The agents the reader may read that hold one of its tools or skills. */
+  agents: z.array(z.object({ name: z.string(), title: z.string() }))
+});
+
+export const capabilitiesSchema = z.object({ packages: z.array(capabilityPackageSchema) });
 
 export const configAssetsOverviewSchema = z.object({
   version: z.number().int().nonnegative(),
@@ -383,9 +496,11 @@ export type LocaleCode = z.infer<typeof localeCodeSchema>;
 export type ConfigAssetKind = z.infer<typeof configAssetKindSchema>;
 export type ConfigAssetSummary = z.infer<typeof configAssetSummarySchema>;
 export type ConfigAssetRevision = z.infer<typeof configAssetRevisionSchema>;
+export type ConfigAssetPublication = z.infer<typeof configAssetPublicationSchema>;
 export type ConfigAssetsOverview = z.infer<typeof configAssetsOverviewSchema>;
 export type ConfigAssetReferences = z.infer<typeof configAssetReferencesSchema>;
 export type AgentToolReference = z.infer<typeof agentToolReferenceSchema>;
+export type CapabilityPackage = z.infer<typeof capabilityPackageSchema>;
 export type ToolGroupName = z.infer<typeof toolGroupSchema>;
 export type AgentAvailability = z.infer<typeof agentAvailabilitySchema>;
 export type CollaborationWorkspaceAgents = z.infer<typeof collaborationWorkspaceAgentsSchema>;

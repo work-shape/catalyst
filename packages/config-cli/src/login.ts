@@ -1,3 +1,4 @@
+import { setTimeout as defaultSleep } from "node:timers/promises";
 import { hostname } from "node:os";
 import { createApiClient } from "@work-shape/catalyst-api-client";
 import { assertSafeApiKeyExchangeUrl, instanceFetch, toConfigApiError } from "./api";
@@ -29,7 +30,7 @@ export async function loginCommand(options: ConfigCommandOptions): Promise<numbe
       options,
       [
         `Logged in to ${credentialOrigin(url)} with the key '${key.name}' (${key.keyPrefix}…).`,
-        `It may: ${key.scopes.join(", ")}, as far as your rights reach, until ${formatTime(key.expiresAt)}.`,
+        `It may: ${key.scopes.join(", ")}, as far as your rights reach, until ${keyEnd(key.expiresAt)}.`,
         `Saved in ${key.path}. See and revoke it at ${apiKeysAddress(url)}.`
       ].join("\n")
     );
@@ -45,7 +46,8 @@ export interface ConnectedKey {
   name: string;
   keyPrefix: string;
   scopes: string[];
-  expiresAt: string;
+  /** Absent for a key that never expires. */
+  expiresAt?: string;
   /** The credential file it was saved in. */
   path: string;
 }
@@ -53,13 +55,17 @@ export interface ConnectedKey {
 /**
  * Starts a connect code under `clientLabel`, prints where to confirm it, waits for the
  * confirmation and saves the key it issues. `openUrl` also opens the address in a browser.
- * Answers nothing when the code expired unconfirmed. A refusal throws.
+ * With `asksUseLevel` the address asks Settings to start the key with the use level ticked
+ * but for `connection.use`, as `catalyst setup` does; the person still chooses. Settings since
+ * this release starts every connect code's key so, with every right the person holds; older
+ * instances read the ask. Answers nothing when the code expired unconfirmed. A refusal throws.
  */
 export async function loginByConnectCode(
   options: ConfigCommandOptions,
   url: string,
   clientLabel: string,
-  openUrl?: (address: string) => void
+  openUrl?: (address: string) => void,
+  asksUseLevel = false
 ): Promise<ConnectedKey | undefined> {
   assertSafeApiKeyExchangeUrl(url, "receive an API key");
   const sleep = options.sleep ?? defaultSleep;
@@ -68,7 +74,7 @@ export async function loginByConnectCode(
     fetchImpl: instanceFetch(options.fetchImpl)
   });
   const started = await call(() => client.connect_codes.start({ body: { clientLabel } }));
-  const address = `${url}${started.confirmPath}`;
+  const address = confirmAddress(url, started.confirmPath, asksUseLevel);
   writeOutput(
     options,
     [
@@ -90,18 +96,27 @@ export async function loginByConnectCode(
       keyId: answer.key.id,
       name: answer.key.name,
       scopes: answer.key.scopes,
-      expiresAt: answer.key.expiresAt,
+      ...expiryOf(answer.key.expiresAt),
       savedAt: new Date().toISOString()
     });
     return {
       name: answer.key.name,
       keyPrefix: answer.key.keyPrefix,
       scopes: answer.key.scopes,
-      expiresAt: answer.key.expiresAt,
+      ...expiryOf(answer.key.expiresAt),
       path
     };
   }
   return undefined;
+}
+
+/** Where the person confirms the code, with `level=use` where the key asks for the use level. */
+function confirmAddress(url: string, confirmPath: string, asksUseLevel: boolean): string {
+  const address = `${url}${confirmPath}`;
+  if (!asksUseLevel) return address;
+  const withLevel = new URL(address);
+  withLevel.searchParams.append("level", "use");
+  return withLevel.toString();
 }
 
 /** Forgets the saved key of the instance. Revoking it is the interface's, in Settings. */
@@ -148,10 +163,15 @@ async function call<Output>(request: () => Promise<Output>): Promise<Output> {
   }
 }
 
-export function formatTime(iso: string): string {
+function formatTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
-function defaultSleep(milliseconds: number): Promise<void> {
-  return new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds));
+/** When a key stops working: its expiry, or its revocation for a key that never expires. */
+export function keyEnd(expiresAt: string | undefined): string {
+  return expiresAt === undefined ? "it is revoked" : formatTime(expiresAt);
+}
+
+function expiryOf(expiresAt: string | undefined): { expiresAt?: string } {
+  return expiresAt === undefined ? {} : { expiresAt };
 }

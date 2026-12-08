@@ -4,12 +4,13 @@ import {
   AUTH_PRINCIPAL_KINDS,
   DELETION_STATES,
   FIRST_PARTY_AUTH_SCOPES,
+  FOLLOW_UP_MODES,
   SERVICE_PRINCIPAL_PERMISSIONS,
   SERVICE_PRINCIPAL_STATUSES,
   USER_STATUSES
 } from "@work-shape/catalyst-asset-schemas";
 import { z } from "zod";
-import { timestampSchema } from "./shared";
+import { localeCodeSchema, timestampSchema } from "./shared";
 
 export const authScopeSchema = z.enum(FIRST_PARTY_AUTH_SCOPES);
 
@@ -61,6 +62,16 @@ export const apiUserSchema = z.object({
   displayLabel: z.string(),
   email: z.string().optional(),
   emailVerified: z.boolean().optional(),
+  /** The language the person chose. Left out, they get the instance's default language. */
+  locale: localeCodeSchema.optional(),
+  /**
+   * What a message the person sends during their own run does: `steer` (the default) is read
+   * by the running turn, `queue` waits as the next turn. Left out where the answer names no
+   * record: `queue`.
+   */
+  followUpMode: z.enum(FOLLOW_UP_MODES).optional(),
+  /** An active instance admin a signed-in person can ask for help; no directory access needed. */
+  instanceAdminName: z.string().optional(),
   roles: z.array(z.string()),
   permissionRefs: z.array(z.string()),
   permissions: z.array(z.string()),
@@ -69,7 +80,25 @@ export const apiUserSchema = z.object({
   principal: authPrincipalSchema.optional(),
   subjectUserId: z.string().optional(),
   delegatedActor: delegatedActorSchema.optional(),
-  scopes: z.array(authScopeSchema).optional()
+  /**
+   * Set on the read of a caller whose request names a delegated actor: an embedding host's
+   * session token, which is never the person in their own session. What is the person's alone
+   * (their "Nur ich" agents, "Always allow", adding a Data Store by their click, their account,
+   * personal skills and Connections, the report to the operator) is refused to such a caller,
+   * so the interface leaves it out. Left out for the person's own session.
+   */
+  embedded: z.literal(true).optional(),
+  scopes: z.array(authScopeSchema).optional(),
+  /**
+   * Two-factor sign-in of a person signed in with a password (TWO-FACTOR-1): whether the instance
+   * requires it and whether the person has set it up. Left out for every other way in.
+   */
+  twoFactor: z.object({ required: z.boolean(), enrolled: z.boolean() }).optional(),
+  /**
+   * Set while the person's password is one an admin created for them (USER-PASSWORD-1): they
+   * change it with `me.password.change` before any other call is answered.
+   */
+  passwordChangeRequired: z.literal(true).optional()
 });
 
 export const issueSessionTokenRequestSchema = z.object({
@@ -128,7 +157,9 @@ export const administeredUserSchema = z.object({
   createdAt: timestampSchema,
   updatedAt: timestampSchema,
   lastAuthenticatedAt: timestampSchema.optional(),
-  identities: z.array(administeredUserIdentitySchema)
+  identities: z.array(administeredUserIdentitySchema),
+  /** Whether the user's password sign-in has a second factor. Left out without a password sign-in. */
+  twoFactorEnabled: z.boolean().optional()
 });
 
 export const administeredUserPasswordSignInRequestSchema = z.object({
@@ -157,9 +188,20 @@ export const updateAdministeredUserRequestSchema = z.object({
   status: userStatusSchema.optional()
 });
 
-export const updateCurrentUserRequestSchema = z.object({
-  displayLabel: z.string().min(1)
-});
+/** Changes what it names and keeps the rest. `locale: null` goes back to the instance's default. */
+export const updateCurrentUserRequestSchema = z
+  .object({
+    displayLabel: z.string().min(1).optional(),
+    locale: localeCodeSchema.nullable().optional(),
+    followUpMode: z.enum(FOLLOW_UP_MODES).optional()
+  })
+  .refine(
+    (body) =>
+      body.displayLabel !== undefined ||
+      body.locale !== undefined ||
+      body.followUpMode !== undefined,
+    { message: "Name displayLabel, locale, followUpMode or several" }
+  );
 
 export const changeCurrentUserPasswordRequestSchema = z.object({
   currentPassword: z.string().min(1),
@@ -188,6 +230,12 @@ export const resetAdministeredUserPasswordRequestSchema = z.object({
 
 export const resetAdministeredUserPasswordResponseSchema = z.object({
   ok: z.literal(true)
+});
+
+/** `false` where the user had no second factor to reset. */
+export const resetAdministeredUserTwoFactorResponseSchema = z.object({
+  ok: z.literal(true),
+  hadFactor: z.boolean()
 });
 
 export const requestPasswordResetRequestSchema = z.object({

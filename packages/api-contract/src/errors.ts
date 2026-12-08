@@ -7,7 +7,8 @@ export const appErrorCodeSchema = z.enum(APP_ERROR_CODES);
 export const API_ERROR_MEANINGS: Record<z.infer<typeof appErrorCodeSchema>, string> = {
   BAD_REQUEST: "The request cannot be read.",
   UNAUTHENTICATED: "No credential was presented, or the credential is not valid.",
-  FORBIDDEN: "The caller lacks the scope or the right this operation requires.",
+  FORBIDDEN:
+    "The caller lacks the scope or the right this operation requires. `details.reason` is `two_factor_setup_required` where the instance requires two-factor sign-in and the person signed in with a password, or the owner of the personal key, has not set it up: every operation but `me.get` is refused until they have. It is `password_change_required` where the person signed in with a one-time password an admin created: every operation but `me.get` and `me.password.change` is refused until they have set their own.",
   NOT_FOUND:
     "The resource does not exist, is not visible to the caller, or the instance runs without this operation.",
   CONFLICT: "The request conflicts with the current state of the resource.",
@@ -20,8 +21,9 @@ export const API_ERROR_MEANINGS: Record<z.infer<typeof appErrorCodeSchema>, stri
   RATE_LIMITED:
     "The caller sent too many requests of this operation's rate class. `details.retryAfterSeconds` and the `Retry-After` header give the seconds to wait. The numbers are the instance's, set under `rateLimits` in its release config.",
   POLICY_DENIED:
-    "The instance's policy does not allow this operation from here. `details.operation` names it. `details.reason` is `approval_unavailable` where the policy asks for another person's approval and the call cannot wait for one; `details.guardrailId` then names the guardrail that asked for it, where one did. It is `workflow_deleted` where a step of a run of a published Workflow needs the confirmation its publish gave, and the Workflow was deleted since. It is `approval_stale` where a call that waited can no longer be approved because what it is about changed or a newer call replaced it.",
-  GUARDRAIL_BLOCKED: "A guardrail refused the call. `details.guardrailId` names it.",
+    "The instance's policy does not allow this operation from here. `details.operation` names it. `details.reason` is `approval_unavailable` where the policy asks for another person's approval and the call cannot wait for one; `details.guardrailId` then names the guardrail that asked for it, where one did. It is `workflow_deleted` where a step of a run of a published Workflow needs the confirmation its publish gave, and the Workflow was deleted since. It is `approval_stale` where a call that waited can no longer be approved because what it is about changed or a newer call replaced it. It is `confirmation_required` where a subagent made a call that needs a person's confirmation or approval: a subagent never waits for one, and the agent that started it makes the call instead.",
+  GUARDRAIL_BLOCKED:
+    "A guardrail refused the call. `details.guardrailId` names it. `details.reason` is `check_unavailable` where a check could not answer, by an error or a timeout; `details.guardrailId` then names the event that was checked.",
   DECLINED:
     "The person asked to approve the call declined it. `details.by` names them, `details.comment` holds their reason where they gave one.",
   IDEMPOTENCY_KEY_REUSED:
@@ -71,6 +73,20 @@ const unknownOperationSchema = z.object({
  * The limit is the server's own and bounds every operation alike.
  */
 export const BODY_TOO_LARGE_REASON = "body_too_large";
+
+/**
+ * `details.reason` of the 403 an instance that requires two-factor sign-in answers a person
+ * signed in with a password who has not set it up, on every operation but `me.get`. A personal
+ * key of such an owner gets it too. The interface shows the setup screen on it.
+ */
+export const TWO_FACTOR_SETUP_REQUIRED_REASON = "two_factor_setup_required";
+
+/**
+ * `details.reason` of the 403 a person signed in with a password an admin created for them gets
+ * on every operation but `me.get` and `me.password.change`, until they have set their own
+ * (USER-PASSWORD-1). The interface shows the password change on it.
+ */
+export const PASSWORD_CHANGE_REQUIRED_REASON = "password_change_required";
 
 /**
  * `details.reason` of the 400 a server answers for a JSON request body it does not read: one

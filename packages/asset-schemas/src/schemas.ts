@@ -1,5 +1,11 @@
 import { z } from "zod";
+import { STARTER_ICON_NAMES } from "./starter-icons";
 import { yamlValueIssue } from "./yaml-bounds";
+import {
+  CONNECTION_NAME_MAX_LENGTH,
+  CONNECTION_NAME_PATTERN,
+  PERSONAL_CONNECTIONS_MAX
+} from "./contract-values";
 import {
   REASONING_EFFORTS,
   SKILL_RESOURCE_MEDIA_TYPES,
@@ -8,6 +14,9 @@ import {
   SKILL_SUMMARY_MAX_LENGTH,
   type SkillResourceMediaType
 } from "./asset-types";
+
+/** A short operator declaration of where a provider processes data. */
+export const providerRegionSchema = z.string().trim().min(1).max(32);
 
 const localizedStringMapSchema = z
   .object({
@@ -286,6 +295,20 @@ const agentNameSchema = z
     message: "Agent name must not be '.' or '..'"
   });
 
+/** A list of Connection names, each once, as an agent's `personalConnections` names them. */
+export const personalConnectionNamesSchema = z
+  .array(z.string().max(CONNECTION_NAME_MAX_LENGTH).regex(CONNECTION_NAME_PATTERN))
+  .max(PERSONAL_CONNECTIONS_MAX)
+  .refine((names) => new Set(names).size === names.length, {
+    message: "A Connection is named once"
+  });
+
+/** An agent's `personalConnections` (PCONN-FOLLOW). */
+export const agentPersonalConnectionsSchema = z.union([
+  z.enum(["all", "none"]),
+  personalConnectionNamesSchema
+]);
+
 export const agentConfigSchema = z.object({
   name: agentNameSchema,
   displayName: localizedStringSchema,
@@ -293,14 +316,44 @@ export const agentConfigSchema = z.object({
   welcomeMessage: localizedStringSchema.optional(),
   welcomeSubtitle: welcomeSubtitleSchema.optional(),
   instructions: z.string().min(1),
+  /**
+   * What the instance adds after the instructions of an agent that ships with the platform. A
+   * release never ships or changes it, so the instructions keep taking each release's text.
+   */
+  additionalInstructions: z.string().optional(),
   modelProviderId: z.string().min(1).optional(),
   modelBindingId: z.string().min(1).optional(),
   reasoningEffort: z.enum(REASONING_EFFORTS).optional(),
   fastMode: z.boolean().optional(),
+  useModelFallback: z.boolean().optional(),
   userSelectableModelBindingIds: z.array(z.string().min(1)).optional(),
   modelReasoningEfforts: z.record(z.string().min(1), z.enum(REASONING_EFFORTS)).optional(),
   maxSteps: z.number().int().positive().optional(),
   toolNames: z.array(z.string().min(1)).default([]),
+  /**
+   * Whether a run its person starts in their own private chat is offered the tools of the MCP
+   * servers that person added for themselves (PMCP-4). Unset is on.
+   */
+  ownServers: z.boolean().optional(),
+  /**
+   * Which of its person's own connected Connections a run its person starts in their own
+   * private chat is offered (PCONN-FOLLOW): `all` (unset), `none`, or those named. A tool the
+   * agent lists is offered as before.
+   */
+  personalConnections: agentPersonalConnectionsSchema.optional(),
+  /**
+   * The agents this agent may start as subagents through `run_agent`, beside itself, or `"*"`
+   * for every agent the person may use (CR-3m). Only an agent whose `toolNames` lists
+   * `run_agent` starts any.
+   */
+  subagentNames: z
+    .union([
+      z.literal("*"),
+      z.array(agentNameSchema).refine((names) => new Set(names).size === names.length, {
+        message: "A subagent is listed once"
+      })
+    ])
+    .optional(),
   skillNames: z.array(skillNameSchema).default([]),
   knowledgeBases: z
     .array(z.string().min(1))
@@ -312,10 +365,25 @@ export const agentConfigSchema = z.object({
     .array(
       z.object({
         title: localizedStringSchema,
-        prompt: localizedStringSchema
+        prompt: localizedStringSchema,
+        icon: z
+          .enum(STARTER_ICON_NAMES, { message: "A starter's icon is one of the starter icons" })
+          .optional()
       })
     )
-    .default([])
+    .default([]),
+  /**
+   * An agent that ships with the platform, such as Workshaper: the fields as the release
+   * shipped them last. Only the release seed writes it, and every other write keeps it as
+   * stored. A field the instance left as shipped takes what the next release ships; one it
+   * changed stays the instance's.
+   */
+  shipped: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * The fields of `shipped` the instance changed and a release then shipped anew. The release
+   * seed adds a field; a save may only take one out.
+   */
+  shippedNewer: z.array(z.string()).optional()
 });
 
 /** The id of a Workflow, which is the name of its asset: part of `workflow.<id>.start`. */
@@ -340,5 +408,3 @@ export const workflowConfigSchema = z.strictObject({
   }),
   files: z.array(z.strictObject({ path: z.string(), content: z.string() })).optional()
 });
-
-export type WorkflowAssetConfig = z.infer<typeof workflowConfigSchema>;

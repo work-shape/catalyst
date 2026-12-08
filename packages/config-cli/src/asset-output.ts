@@ -1,3 +1,4 @@
+import { isRecord } from "@work-shape/catalyst-asset-schemas";
 import yaml from "js-yaml";
 import type {
   Asset,
@@ -8,6 +9,7 @@ import type {
   PlatformContext
 } from "@work-shape/catalyst-api-contract";
 import { ConfigApiError } from "./api";
+import { formatDraft, keyScopeHint } from "./command-support";
 
 // How the asset commands print what the instance answered. Every line is built from the
 // answer; nothing here decides anything.
@@ -22,10 +24,6 @@ export function formatContext(context: PlatformContext): string {
     ...(context.assetActions.length === 0
       ? []
       : [`Actions on single assets or workspaces: ${list(context.assetActions)}`]),
-    context.namespaces.length === 0 ? "Namespaces: none" : "Namespaces:",
-    ...context.namespaces.map(
-      (namespace) => `  ${namespace.prefix}  ${namespace.displayName}: ${list(namespace.actions)}`
-    ),
     context.workspaces.length === 0 ? "Workspaces: none" : "Workspaces:",
     ...context.workspaces.map(
       (workspace) => `  ${workspace.id}  ${workspace.name}: ${list(workspace.actions)}`
@@ -64,17 +62,44 @@ export function kindNoun(kind: AssetKind): string {
 export function formatAssetList(kind: AssetKind, assets: readonly AssetSummary[]): string {
   if (assets.length === 0) return `No ${kind.plural} you may read.`;
   const published = kind.lifecycle === "draft_published";
+  // An agent's pending draft, where the caller may read it.
+  const drafts = kind.kind === "agent" && assets.some((asset) => asset.agentDraft !== undefined);
   return table(
-    ["NAME", "REVISION", ...(published ? ["PUBLISHED"] : []), "NAMESPACE", "SCOPE", "TITLE"],
+    [
+      "NAME",
+      "REVISION",
+      ...(published ? ["PUBLISHED"] : []),
+      ...(drafts ? ["DRAFT"] : []),
+      "SCOPE",
+      "TITLE"
+    ],
     assets.map((asset) => [
       `${asset.name}${asset.isDefault ? " (default)" : ""}`,
       String(asset.revision),
       ...(published ? [asset.publishedRevision?.toString() ?? "-"] : []),
-      asset.namespace ?? "-",
+      ...(drafts ? [asset.agentDraft?.revision.toString() ?? "-"] : []),
       scopeLabel(asset.scope),
       asset.title
     ])
   );
+}
+
+/**
+ * Where an asset is offered, in words: "every workspace", the selected ones, or every workspace
+ * except the Shared Workspaces named, with or without Personal Workspaces.
+ */
+export function availabilityPhrase(availability: NonNullable<Asset["availability"]>): string {
+  const personal = availability.personalWorkspaces ? ["personal workspaces"] : [];
+  switch (availability.mode) {
+    case "all":
+      return "every workspace";
+    case "all_except":
+      return `every ${availability.personalWorkspaces ? "" : "shared "}workspace except ${list(
+        availability.collaborationWorkspaceIds
+      )}`;
+    case "selected":
+      return list([...personal, ...availability.collaborationWorkspaceIds]);
+  }
 }
 
 export function formatAsset(asset: Asset): string {
@@ -84,20 +109,11 @@ export function formatAsset(asset: Asset): string {
     ["id", asset.id],
     ["revision", String(asset.revision)],
     ["published revision", asset.publishedRevision?.toString()],
+    ["pending draft", asset.agentDraft && `${formatDraft(asset.agentDraft)}, not live`],
     ["content of revision", asset.contentRevision?.toString()],
-    ["namespace", asset.namespace],
     ["scope", scopeLabel(asset.scope)],
     ["default", asset.isDefault ? "yes" : undefined],
-    [
-      "available in",
-      asset.availability &&
-        (asset.availability.mode === "all"
-          ? "every workspace"
-          : list([
-              ...(asset.availability.personalWorkspaces ? ["personal workspaces"] : []),
-              ...asset.availability.collaborationWorkspaceIds
-            ]))
-    ],
+    ["available in", asset.availability && availabilityPhrase(asset.availability)],
     ["updated", asset.updatedAt]
   ];
   const lines = facts.flatMap(([label, value]) =>
@@ -135,11 +151,14 @@ export function formatWarnings(warnings: ReadonlyArray<{ message: string }>): st
 /**
  * A refusal of the instance as it said it: the code, the message, and each asset, issue or
  * item its details name. Nothing is reworded, so what a person reads is what the instance
- * decided.
+ * decided. A key that does not cover a right its person holds is told how to get one that
+ * does: a key names the rights of when it was issued, so it lacks `skill.delete` where its
+ * person became Publisher since (SKILL-DEL-1).
  */
 export function formatRefusal(error: ConfigApiError): string {
   const head = `Refused by the instance (HTTP ${error.status}${error.code ? ` ${error.code}` : ""}): ${error.message}`;
-  return [head, ...detailLines(error.details)].join("\n");
+  const hint = keyScopeHint(error);
+  return [head, ...detailLines(error.details), ...(hint ? [hint] : [])].join("\n");
 }
 
 function detailLines(details: unknown): string[] {
@@ -209,10 +228,6 @@ function table(head: string[], rows: string[][]): string {
 
 function records(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** What a guardrail's dry run would have answered, without names, as its publish prints it first. */
