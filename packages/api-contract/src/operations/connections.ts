@@ -1,5 +1,4 @@
 import {
-  CATALOGUE_CATEGORIES,
   CATALOGUE_PARTS,
   PUBLISHED_DATA_CONSUMER_KINDS,
   CONNECTION_BINDING_STATES,
@@ -401,7 +400,11 @@ export const connectorTypeOffersSchema = z.object({
         service: z.string(),
         title: localizedTextSchema,
         description: localizedTextSchema,
-        category: z.enum(CATALOGUE_CATEGORIES),
+        /**
+         * One of the catalogue's categories. A string, so a client keeps reading the answer of
+         * a server that knows a newer one, and files what it does not know under `other`.
+         */
+        category: z.string(),
         examplePrompts: z.array(localizedTextSchema),
         mark: z.object({ color: z.string().optional(), logo: z.string().optional() }),
         offered: z.boolean(),
@@ -741,6 +744,12 @@ export const personalConnectionsSchema = z.object({
             service: z.string(),
             title: localizedTextSchema,
             description: localizedTextSchema,
+            /**
+             * Where the add screen files the tile: one of the catalogue's categories, as a
+             * string for the same reason as on `entries` of the Connector types. Left out, as
+             * an earlier server answers: other.
+             */
+            category: z.string().optional(),
             mark: z.object({ color: z.string().optional(), logo: z.string().optional() }),
             url: z.string(),
             signIn: z.enum(OWN_SERVER_SIGN_INS),
@@ -752,7 +761,12 @@ export const personalConnectionsSchema = z.object({
               })
               .optional(),
             oauth: z
-              .object({ managedClient: z.string(), scopes: z.array(z.string()).optional() })
+              .object({
+                managedClient: z.string(),
+                scopes: z.array(z.string()).optional(),
+                issuer: z.string().optional(),
+                endpointHosts: z.array(z.string()).optional()
+              })
               .optional(),
             tools: z.array(z.object({ name: z.string(), effect: connectionOperationEffectSchema }))
           })
