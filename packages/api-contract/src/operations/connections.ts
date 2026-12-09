@@ -668,6 +668,16 @@ export const personalConnectionsSchema = z.object({
       name: z.string(),
       title: z.string(),
       service: z.string().optional(),
+      /** The Connector type, so a conversation can name what a call of it did in words. */
+      connectorType: z.string().optional(),
+      /**
+       * The tools of it an agent may call, each by the name a call carries and whether it reads
+       * or changes. A conversation says with them what a call of the person's own account did,
+       * as it does for an agent's Connections. Left out, as an earlier server answers: none.
+       */
+      tools: z
+        .array(z.object({ toolName: z.string(), effect: connectionOperationEffectSchema }))
+        .optional(),
       catalogue: z
         .object({ entry: z.string(), part: z.enum(CATALOGUE_PARTS), version: z.number().int() })
         .optional(),
@@ -800,7 +810,10 @@ export const personalConnectionsSchema = z.object({
           })
         )
         .optional(),
-      /** A mailbox on a server the caller types is offered too, beside the named ones. */
+      /**
+       * A mailbox on a server the caller types is offered too, beside the named ones: only to
+       * a caller who holds `connection.write` on the instance.
+       */
       otherServers: z.boolean().optional(),
       /**
        * The operations of a mailbox, listed while the caller may add one: the add dialog's

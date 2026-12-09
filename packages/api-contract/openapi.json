@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Workshape Catalyst API",
-    "version": "0.8.0-rc.63",
-    "description": "Every operation under `/api/v1` of release 0.8.0-rc.63, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
+    "version": "0.8.0-rc.64",
+    "description": "Every operation under `/api/v1` of release 0.8.0-rc.64, and the unversioned readiness probe `/ready`. Every error answers with the envelope `ApiErrorResponse`; its `code` is the stable part, its `correlationId` names the request in the instance's log."
   },
   "servers": [
     {
@@ -32745,6 +32745,31 @@
                           },
                           "service": {
                             "type": "string"
+                          },
+                          "connectorType": {
+                            "type": "string"
+                          },
+                          "tools": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "toolName": {
+                                  "type": "string"
+                                },
+                                "effect": {
+                                  "type": "string",
+                                  "enum": [
+                                    "reading",
+                                    "changing"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "toolName",
+                                "effect"
+                              ]
+                            }
                           },
                           "catalogue": {
                             "type": "object",
