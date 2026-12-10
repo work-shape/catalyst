@@ -17,6 +17,26 @@ import { listQuerySchema } from "./shared";
 
 const feedbackTextSchema = z.string().trim().min(1).max(FEEDBACK_TEXT_MAX_LENGTH);
 
+export const feedbackFromSchema = z.object({
+  screen: z.string().trim().min(1).max(200),
+  path: z
+    .string()
+    .max(2000)
+    .startsWith("/")
+    .refine((path) => !/[?#]/.test(path), {
+      message: "A feedback origin is a route path without a query string or fragment"
+    })
+});
+
+/** The agent tool supplies text only; its trusted conversation origin supplies screen and path. */
+export const sendGeneralFeedbackRequestSchema = z
+  .object({
+    text: feedbackTextSchema,
+    screen: feedbackFromSchema.shape.screen.optional(),
+    path: feedbackFromSchema.shape.path.optional()
+  })
+  .strict();
+
 export const sendFeedbackRequestSchema = z
   .object({
     /** The Agent Run whose answer the comment is about. */
@@ -94,8 +114,17 @@ export const feedbackSchema = z.object({
   /**
    * What the comment is about: the agent of an answer, the App, or the Workflow of the run.
    * Its reviewers hold `feedback.review` on the instance or on the workspace that owns it.
+   * Absent only for general feedback, which has no asset and names its origin in `from`.
    */
-  about: feedbackAssetSchema.extend({ kind: z.enum(FEEDBACK_ASSET_KINDS) }),
+  about: feedbackAssetSchema.extend({ kind: z.enum(FEEDBACK_ASSET_KINDS) }).optional(),
+  from: feedbackFromSchema.optional(),
+  sentByAgent: z
+    .object({
+      name: z.string(),
+      displayName: z.string(),
+      conversationTitle: z.string()
+    })
+    .optional(),
   messageId: z.string().optional(),
   /** The agent of a comment on an answer, as `about` names it. */
   agent: feedbackAssetSchema.optional(),
@@ -126,6 +155,7 @@ export const feedbackSchema = z.object({
 });
 
 export type SendFeedbackRequest = z.infer<typeof sendFeedbackRequestSchema>;
+export type SendGeneralFeedbackRequest = z.infer<typeof sendGeneralFeedbackRequestSchema>;
 export type SendResultFeedbackRequest = z.infer<typeof sendResultFeedbackRequestSchema>;
 export type UpdateFeedbackRequest = z.infer<typeof updateFeedbackRequestSchema>;
 export type OwnFeedback = z.infer<typeof ownFeedbackSchema>;

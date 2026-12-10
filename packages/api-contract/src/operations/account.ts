@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { userModelPreferenceSchema } from "../configuration";
 import {
+  acceptUsageNoticeRequestSchema,
+  acceptUsageNoticeResponseSchema,
   apiUserSchema,
   changeCurrentUserPasswordRequestSchema,
   changeCurrentUserPasswordResponseSchema,
@@ -182,6 +184,22 @@ export const accountOperations = {
     response: json(changeCurrentUserPasswordResponseSchema),
     errors: [],
     rateClass: "auth"
+  }),
+  // Only the person accepts, in their own session: no personal key carries it.
+  "me.usage_notice.accept": defineOperation({
+    id: "me.usage_notice.accept",
+    method: "POST",
+    path: "/api/v1/me/usage-notice/acceptance",
+    summary: "Accept the instance's usage notice in its current version",
+    tag: "Account",
+    auth: "user",
+    scope: "me:write",
+    requires: [],
+    effect: "changing",
+    body: acceptUsageNoticeRequestSchema,
+    response: json(acceptUsageNoticeResponseSchema),
+    errors: [],
+    rateClass: "write"
   }),
   "me.delete": defineOperation({
     id: "me.delete",

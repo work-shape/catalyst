@@ -145,7 +145,9 @@ export const appFromPageSchema = z.object({
        * Whether the draft is a copy of this Page. `false` once the draft was written another
        * way, such as with `assets.put`: an update then replaces what that write made.
        */
-      draftFromPage: z.boolean()
+      draftFromPage: z.boolean(),
+      /** Whether the draft is the revision of this Page the preview shows now: nothing to save. */
+      draftIsPreview: z.boolean()
     })
     .nullable(),
   /**

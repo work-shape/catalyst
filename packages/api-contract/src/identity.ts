@@ -98,7 +98,17 @@ export const apiUserSchema = z.object({
    * Set while the person's password is one an admin created for them (USER-PASSWORD-1): they
    * change it with `me.password.change` before any other call is answered.
    */
-  passwordChangeRequired: z.literal(true).optional()
+  passwordChangeRequired: z.literal(true).optional(),
+  /**
+   * The instance's usage notice, set while the person has not accepted its current version
+   * (USAGE-NOTICE-1): they accept it with `me.usage_notice.accept` before any other call is
+   * answered. `text` is Markdown in the person's language; `acknowledgement` is the instance's
+   * own sentence beside the checkbox, where it names one. Left out once accepted, on an instance
+   * without a notice, and for every caller that is not a person in their own session.
+   */
+  usageNotice: z
+    .object({ version: z.string(), text: z.string(), acknowledgement: z.string().optional() })
+    .optional()
 });
 
 export const issueSessionTokenRequestSchema = z.object({
@@ -210,6 +220,16 @@ export const changeCurrentUserPasswordRequestSchema = z.object({
 
 export const changeCurrentUserPasswordResponseSchema = z.object({
   ok: z.literal(true)
+});
+
+/** `version` is the one the person read: a notice that changed since is not accepted by it. */
+export const acceptUsageNoticeRequestSchema = z.object({
+  version: z.string().min(1)
+});
+
+export const acceptUsageNoticeResponseSchema = z.object({
+  version: z.string(),
+  acceptedAt: timestampSchema
 });
 
 export const deleteCurrentUserResponseSchema = z.object({

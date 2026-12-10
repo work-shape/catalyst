@@ -396,7 +396,7 @@ const commands: Readonly<Record<string, NamedCommand>> = {
     usage: "limits set --from <file|->",
     from: true,
     fromShape:
-      'Limit input must be a JSON object: {"level": "user", "target": "<user id>", "limits": {"monthly": 50}}; "limits": null removes the value.'
+      'Limit input must be a JSON object: {"level": "user", "target": "<user id>", "limits": {"monthly": 50}}, or "level": "role" with a role id as target; "limits": null removes the value.'
   }
 };
 

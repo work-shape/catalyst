@@ -7,6 +7,7 @@ import {
   ownFeedbackSchema,
   sendAppFeedbackRequestSchema,
   sendFeedbackRequestSchema,
+  sendGeneralFeedbackRequestSchema,
   sendResultFeedbackRequestSchema,
   updateFeedbackRequestSchema
 } from "../feedback";
@@ -23,6 +24,21 @@ const withdrawnFeedbackSchema = z.object({ withdrawn: z.literal(true) });
  * stores a machine-written summary on it. Spec: limits-usage-analytics-and-feedback.md, 3.5.
  */
 export const feedbackOperations = {
+  "feedback.send_general": defineRegisteredOperation({
+    id: "feedback.send_general",
+    method: "POST",
+    path: "/api/v1/feedback/general",
+    summary: "Send general feedback about the service to its instance reviewers",
+    tag: "Feedback",
+    auth: "user",
+    scope: "conversation:write",
+    requires: [],
+    effect: "changing",
+    body: sendGeneralFeedbackRequestSchema,
+    response: json(ownFeedbackSchema),
+    errors: ["NOT_FOUND"],
+    rateClass: "write"
+  }),
   "feedback.list_own": defineRegisteredOperation({
     id: "feedback.list_own",
     method: "GET",

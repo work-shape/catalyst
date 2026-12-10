@@ -13,7 +13,7 @@ export const FEEDBACK_NOTE_MAX_LENGTH = 2000;
  * What a comment is about: an agent's answer (LU-4), an App a person uses, and the result of a
  * Workflow run that reached a person's Inbox (LU-6).
  */
-export const FEEDBACK_SUBJECT_KINDS = ["message", "app", "workflow_run"] as const;
+export const FEEDBACK_SUBJECT_KINDS = ["message", "app", "workflow_run", "general"] as const;
 export type FeedbackSubjectKind = (typeof FEEDBACK_SUBJECT_KINDS)[number];
 
 /** The kinds of asset a comment is about: an agent, an App, a Workflow. */
