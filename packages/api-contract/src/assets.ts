@@ -1,3 +1,4 @@
+import { CONNECTOR_EVENT_WATCH_STATES } from "@work-shape/catalyst-asset-schemas";
 import {
   AGENT_USE_SETTINGS,
   DRAFT_TEST_TARGETS,
@@ -315,6 +316,18 @@ export const assetSchema = z.object({
   /** The active account's display label for the Workflow revision returned by this read. */
   runsAs: z.string().optional(),
   stepFacts: z.record(z.string(), workflowStepFactSchema).optional(),
+  connectorEventWatches: z
+    .array(
+      z.object({
+        id: z.string(),
+        event: z.string(),
+        connection: z.string(),
+        state: z.enum(CONNECTOR_EVENT_WATCH_STATES),
+        settling: z.number().int().nonnegative(),
+        lastPolledAt: timestampSchema.optional()
+      })
+    )
+    .optional(),
   /**
    * Workflows with a step that calls this Workflow, once each, from their published revision
    * or a draft the reader may see. Absent on other asset kinds. No unreadable caller is named.

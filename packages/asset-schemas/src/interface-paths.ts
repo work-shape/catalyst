@@ -1,4 +1,4 @@
-import type { AppMode } from "./contract-values";
+import type { AppMode } from "./contract-values/assets";
 
 // The paths of the interface's pages that the server names in its answers, so an agent links a
 // page without building its address, and the interface resolves the same path to its route.

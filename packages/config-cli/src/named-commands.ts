@@ -397,6 +397,29 @@ const commands: Readonly<Record<string, NamedCommand>> = {
     from: true,
     fromShape:
       'Limit input must be a JSON object: {"level": "user", "target": "<user id>", "limits": {"monthly": 50}}, or "level": "role" with a role id as target; "limits": null removes the value.'
+  },
+  // The execution profiles of agent step boxes; instance admins only (`execution_profiles.manage`).
+  "execution-profile list": {
+    operation: apiOperations["execution_profiles.list"],
+    usage: "execution-profile list"
+  },
+  "execution-profile get": {
+    operation: apiOperations["execution_profiles.get"],
+    usage: "execution-profile get <name>",
+    param: "name"
+  },
+  "execution-profile put": {
+    operation: apiOperations["execution_profiles.put"],
+    usage: "execution-profile put <name> --from <file|->",
+    param: "name",
+    from: true,
+    fromShape:
+      'A profile must be a JSON object, such as {"network": {"mode": "allowlist", "allow": [{"host": "files.example.test"}]}, "packages": {"pypi": "https://mirror.example.test/simple"}, "limits": {"memoryBytes": 1073741824}}.'
+  },
+  "execution-profile delete": {
+    operation: apiOperations["execution_profiles.delete"],
+    usage: "execution-profile delete <name>",
+    param: "name"
   }
 };
 

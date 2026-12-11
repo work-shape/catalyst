@@ -1,3 +1,4 @@
+/** A project: its rights, kind, audiences and limits (PRJ-1). */
 export const PROJECT_ACTIONS = [
   // A project's rights come from membership of its workspace alone (PRJ-1): no grant row, no
   // role default and no bundle carries them, and its audience narrows them further.

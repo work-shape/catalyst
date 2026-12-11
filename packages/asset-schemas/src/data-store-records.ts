@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { operationBatchResultSchema } from "./operation-batch";
 import { knowledgeExtractFieldsOutputSchema, knowledgeFieldValueSchema } from "./knowledge-write";
-import type { DATA_STORE_SCALAR_TYPES } from "./contract-values";
+import type { DATA_STORE_SCALAR_TYPES } from "./contract-values/data-stores";
 
 // REC-0: frozen contracts, no callable operations. Extraction's value/page/quote is
 // knowledgeExtractFieldsOutputSchema (KBW-0); records adds the evidence result only.

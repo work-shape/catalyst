@@ -5,7 +5,7 @@ import {
   CONNECTION_NAME_MAX_LENGTH,
   CONNECTION_NAME_PATTERN,
   PERSONAL_CONNECTIONS_MAX
-} from "./contract-values";
+} from "./contract-values/connections";
 import {
   REASONING_EFFORTS,
   SKILL_RESOURCE_MEDIA_TYPES,

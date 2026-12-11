@@ -14,6 +14,10 @@ import {
   usageSpendLimitChangeSchema
 } from "../usage-limits";
 import {
+  addUsageCostCorrectionRequestSchema,
+  usageCostCorrectionSchema
+} from "../usage-corrections";
+import {
   usageBreakdownQuerySchema,
   usageBreakdownSchema,
   usageMonthQuerySchema,
@@ -134,6 +138,40 @@ export const governanceOperations = {
     effect: "changing",
     body: setUsageSpendLimitRequestSchema,
     response: json(usageSpendLimitChangeSchema),
+    errors: ["NOT_FOUND"],
+    rateClass: "write"
+  }),
+  // Usage cost corrections (ADR-0035): a superadmin adds a signed amount to one month's
+  // billable total, or voids one. The Usage page's monthly history shows them to every reader
+  // of `usage.get_summary`; each change is an audit event without the reason's text.
+  "usage.corrections.add": defineRegisteredOperation({
+    id: "usage.corrections.add",
+    method: "POST",
+    path: "/api/v1/instance/usage/corrections",
+    summary:
+      "Add a usage cost correction to one UTC month: a signed amount in micros of the Customer Rate Card's currency and a reason the customer reads. Superadmins only. It counts against no spend limit.",
+    tag: "Governance",
+    auth: "user",
+    scope: "governance:write",
+    requires: [],
+    effect: "changing",
+    body: addUsageCostCorrectionRequestSchema,
+    response: json(usageCostCorrectionSchema),
+    errors: [],
+    rateClass: "write"
+  }),
+  "usage.corrections.void": defineRegisteredOperation({
+    id: "usage.corrections.void",
+    method: "POST",
+    path: "/api/v1/instance/usage/corrections/:correctionId/void",
+    summary:
+      "Void a usage cost correction: it leaves the month's billable total and its record stays. Superadmins only.",
+    tag: "Governance",
+    auth: "user",
+    scope: "governance:write",
+    requires: [],
+    effect: "changing",
+    response: json(usageCostCorrectionSchema),
     errors: ["NOT_FOUND"],
     rateClass: "write"
   }),

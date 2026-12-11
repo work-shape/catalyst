@@ -1,6 +1,6 @@
 {
   "name": "@work-shape/catalyst-api-contract",
-  "version": "0.8.0-rc.66",
+  "version": "0.8.0-rc.67",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -38,10 +38,11 @@
     }
   },
   "scripts": {
-    "build": "tsup src/index.ts --format esm --dts",
-    "check:contract": "tsx scripts/check-contract.ts",
-    "check:openapi": "tsx scripts/check-openapi.ts",
-    "generate:openapi": "tsx scripts/write-openapi.ts",
+    "build": "tsx --conditions=development scripts/write-openapi.ts --lint && tsup src/index.ts --format esm --dts",
+    "check:contract": "tsx --conditions=development scripts/check-contract.ts",
+    "generate:openapi": "tsx --conditions=development scripts/write-openapi.ts",
+    "prepack": "tsx --conditions=development scripts/write-openapi.ts",
+    "prepare": "tsx --conditions=development scripts/write-openapi.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

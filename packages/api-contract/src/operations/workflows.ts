@@ -234,7 +234,23 @@ export const workflowStepTranscriptSchema = z.object({
         .optional()
     })
   ),
-  truncated: z.boolean()
+  truncated: z.boolean(),
+  /**
+   * The files the step saved in its workspace, such as a browser's screenshots: where each is
+   * and what it is. `workflows.get_step_file` serves its bytes.
+   */
+  files: z
+    .array(
+      z.object({
+        id: z.string(),
+        path: z.string(),
+        bytes: z.number().int().nonnegative(),
+        mimeType: z.string().optional()
+      })
+    )
+    .optional(),
+  /** More files than `files` names; it holds the first by path. */
+  filesTruncated: z.boolean().optional()
 });
 
 export const workflowStepRunSchema = z.object({
@@ -646,6 +662,21 @@ export const workflowOperations = {
     requires: [],
     effect: "reading",
     response: json(workflowStepTranscriptSchema),
+    errors: ["NOT_FOUND"],
+    rateClass: "read"
+  }),
+  "workflows.get_step_file": defineRegisteredOperation({
+    id: "workflows.get_step_file",
+    method: "GET",
+    path: "/api/v1/workflow-runs/:runId/steps/:stepRunId/files/:fileId",
+    summary:
+      "Read a file one agent step of a Workflow Run saved in its workspace; requires run-data access",
+    tag: "Workflows",
+    auth: "principal",
+    scope: "config_assets:read",
+    requires: [],
+    effect: "reading",
+    response: blob(),
     errors: ["NOT_FOUND"],
     rateClass: "read"
   }),

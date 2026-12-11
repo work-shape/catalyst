@@ -1,4 +1,4 @@
-import { GRANT_EFFECTS } from "./contract-values";
+import { GRANT_EFFECTS } from "./contract-values/grants";
 import { z } from "zod";
 
 /** One instance's data separation dimension. SCOPE-1 serves one dimension. */

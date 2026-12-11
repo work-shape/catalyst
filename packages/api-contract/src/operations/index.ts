@@ -10,6 +10,7 @@ import { collaborationWorkspaceOperations } from "./collaboration-workspaces";
 import { configAssetOperations } from "./config-assets";
 import { connectionOperations } from "./connections";
 import { dataStoreOperations } from "./data-stores";
+import { executionProfileOperations } from "./execution-profiles";
 import { conversationFileOperations } from "./conversation-files";
 import { conversationOperations } from "./conversations";
 import { credentialOperations } from "./credentials";
@@ -54,6 +55,7 @@ export const operationAreas: Readonly<Record<string, Readonly<Record<string, unk
   conversations: conversationOperations,
   credentials: credentialOperations,
   "data-stores": dataStoreOperations,
+  "execution-profiles": executionProfileOperations,
   feedback: feedbackOperations,
   "platform-report": platformReportOperations,
   projects: projectOperations,
@@ -104,6 +106,7 @@ export type ApiOperations = typeof scheduledStartOperations &
   typeof workflowPrincipalRightsOperations &
   typeof workflowCapabilitiesOperations &
   typeof dataStoreOperations &
+  typeof executionProfileOperations &
   typeof knowledgeOperations &
   typeof userOperations &
   typeof apiAccessOperations &
@@ -142,6 +145,7 @@ const allOperations = {
   ...workflowPrincipalRightsOperations,
   ...workflowCapabilitiesOperations,
   ...dataStoreOperations,
+  ...executionProfileOperations,
   ...knowledgeOperations,
   ...userOperations,
   ...apiAccessOperations,

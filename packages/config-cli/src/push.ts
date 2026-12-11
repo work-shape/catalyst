@@ -320,6 +320,108 @@ async function pushChanges(options: ConfigCommandOptions, skipped: SkippedAssets
   const drafted: PushedDraft[] = [];
   /** The skills this push filed for approval: the working copy keeps them as not yet written. */
   const filed: string[] = [];
+  // A skill with files is written alone, and before the batch: an agent of the same push may
+  // name it, and the instance refuses an agent that names a skill it does not hold.
+  let skillsWritten = false;
+  for (const asset of fileSkills) {
+    const base = baseOf(asset.key);
+    // A skill is live or files a request, by who pushes it (SKILL-LIVE-1).
+    const skillDraftRevision = baselineAssets[asset.key]?.draftRevision;
+    try {
+      const outcome = await api.change(
+        (client, idempotencyKey) =>
+          client.assets.put({
+            params: { kind: "skill", name: asset.name },
+            body: {
+              files: asset.folderFiles,
+              expectedRevision: base?.revision ?? null,
+              ...(skillDraftRevision === undefined
+                ? {}
+                : { expectedDraftRevision: skillDraftRevision }),
+              ...batchScope(instance)
+            },
+            idempotencyKey
+          }),
+        "It may have been written: run 'catalyst config diff' before pushing again."
+      );
+      if (outcome.status === "pending_approval") {
+        writeError(options, waitingGuardrail(asset.key, outcome.run.id, skillsWritten));
+        return 1;
+      }
+      if (outcome.output.approvalRequestId !== undefined) {
+        const line = filedForApproval(
+          asset.key,
+          outcome.output.approvalRequestId,
+          outcome.output.revision
+        );
+        filed.push(line);
+        writeOutput(options, line);
+        for (const warning of outcome.output.warnings ?? [])
+          writeOutput(options, `Warning: ${warning.message}`);
+        continue;
+      }
+      const id = listing.get(asset.key)?.id ?? (await api.getAsset("skill", asset.name))?.id;
+      const { draftRevision } = outcome.output;
+      const live =
+        draftRevision === undefined
+          ? outcome.output.revision
+          : (outcome.output.publishedRevision ?? base?.revision ?? outcome.output.revision);
+      if (id !== undefined)
+        await recordBaseline(
+          workingDir,
+          instance.key,
+          outcome.output.version ?? baseline.lastPulledVersion,
+          bundleOf([asset]),
+          {
+            [asset.key]:
+              draftRevision === undefined
+                ? { id, revision: live, draftRevision: null }
+                : { id, revision: live, draftRevision, draftPushed: true }
+          },
+          false,
+          baseline.defaultAgentName
+        );
+      skillsWritten = true;
+      if (draftRevision === undefined) {
+        writeOutput(options, `Wrote ${asset.key} at revision ${outcome.output.revision}.`);
+      } else {
+        if (id !== undefined)
+          drafted.push({
+            key: asset.key,
+            id,
+            kind: "skill",
+            name: asset.name,
+            draftRevision,
+            live
+          });
+        writeOutput(
+          options,
+          `${asset.key}: draft revision ${draftRevision}; live revision ${live} is unchanged until it is published.${options.publish ? "" : ` Publish it with 'catalyst skill publish ${asset.name} --revision ${draftRevision}' or on the skill page.`}`
+        );
+      }
+      for (const warning of outcome.output.warnings ?? [])
+        writeOutput(options, `Warning: ${warning.message}`);
+    } catch (error) {
+      if (!(error instanceof ConfigApiError)) throw error;
+      // A skill's draft from before SKILL-LIVE-1 that moved since the last pull names who moved it.
+      const draftConflict = readDraftConflict(error);
+      const conflicts = draftConflict
+        ? [{ ...draftConflict, kind: "skill", name: asset.name }]
+        : error.code === "REVISION_CONFLICT" || error.code === "CONFLICT"
+          ? readConflicts(error.details)
+          : [];
+      // A refused revision wrote nothing: the skill is skipped and the push goes on.
+      if (conflicts.length > 0 || error.code === "REVISION_CONFLICT") {
+        skip(conflicts.length > 0 ? conflicts : [{ kind: "skill", name: asset.name }]);
+        continue;
+      }
+      writeError(
+        options,
+        `${asset.key}: ${error.code ?? "refused"}: ${error.message}. ${skillsWritten ? "What is reported above was applied; nothing after it." : "Nothing was applied."}`
+      );
+      return 1;
+    }
+  }
   // The default agent the push is made against, as the revisions are: the one of the last pull.
   const synced =
     items.length > 0 || changesDefault
@@ -336,7 +438,8 @@ async function pushChanges(options: ConfigCommandOptions, skipped: SkippedAssets
               : {})
           },
           options,
-          skipped
+          skipped,
+          skillsWritten
         )
       : "empty";
   if (synced === undefined) {
@@ -420,109 +523,6 @@ async function pushChanges(options: ConfigCommandOptions, skipped: SkippedAssets
           ...result.hiddenAgentNames.map((name) => `  agent:${name}`)
         ].join("\n")
       );
-    }
-  }
-  let skillsWritten = false;
-  for (const asset of fileSkills) {
-    const base = baseOf(asset.key);
-    // A skill is live or files a request, by who pushes it (SKILL-LIVE-1).
-    const skillDraftRevision = baselineAssets[asset.key]?.draftRevision;
-    try {
-      const outcome = await api.change(
-        (client, idempotencyKey) =>
-          client.assets.put({
-            params: { kind: "skill", name: asset.name },
-            body: {
-              files: asset.folderFiles,
-              expectedRevision: base?.revision ?? null,
-              ...(skillDraftRevision === undefined
-                ? {}
-                : { expectedDraftRevision: skillDraftRevision }),
-              ...batchScope(instance)
-            },
-            idempotencyKey
-          }),
-        "It may have been written: run 'catalyst config diff' before pushing again."
-      );
-      if (outcome.status === "pending_approval") {
-        writeError(
-          options,
-          waitingGuardrail(asset.key, outcome.run.id, skillsWritten || batchWritten)
-        );
-        return 1;
-      }
-      if (outcome.output.approvalRequestId !== undefined) {
-        const line = filedForApproval(
-          asset.key,
-          outcome.output.approvalRequestId,
-          outcome.output.revision
-        );
-        filed.push(line);
-        writeOutput(options, line);
-        for (const warning of outcome.output.warnings ?? [])
-          writeOutput(options, `Warning: ${warning.message}`);
-        continue;
-      }
-      const id = listing.get(asset.key)?.id ?? (await api.getAsset("skill", asset.name))?.id;
-      const { draftRevision } = outcome.output;
-      const live =
-        draftRevision === undefined
-          ? outcome.output.revision
-          : (outcome.output.publishedRevision ?? base?.revision ?? outcome.output.revision);
-      if (id !== undefined)
-        await recordBaseline(
-          workingDir,
-          instance.key,
-          outcome.output.version ?? baseline.lastPulledVersion,
-          bundleOf([asset]),
-          {
-            [asset.key]:
-              draftRevision === undefined
-                ? { id, revision: live, draftRevision: null }
-                : { id, revision: live, draftRevision, draftPushed: true }
-          },
-          false,
-          baseline.defaultAgentName
-        );
-      skillsWritten = true;
-      if (draftRevision === undefined) {
-        writeOutput(options, `Wrote ${asset.key} at revision ${outcome.output.revision}.`);
-      } else {
-        if (id !== undefined)
-          drafted.push({
-            key: asset.key,
-            id,
-            kind: "skill",
-            name: asset.name,
-            draftRevision,
-            live
-          });
-        writeOutput(
-          options,
-          `${asset.key}: draft revision ${draftRevision}; live revision ${live} is unchanged until it is published.${options.publish ? "" : ` Publish it with 'catalyst skill publish ${asset.name} --revision ${draftRevision}' or on the skill page.`}`
-        );
-      }
-      for (const warning of outcome.output.warnings ?? [])
-        writeOutput(options, `Warning: ${warning.message}`);
-    } catch (error) {
-      if (!(error instanceof ConfigApiError)) throw error;
-      // A skill's draft from before SKILL-LIVE-1 that moved since the last pull names who moved it.
-      const draftConflict = readDraftConflict(error);
-      const conflicts = draftConflict
-        ? [{ ...draftConflict, kind: "skill", name: asset.name }]
-        : error.code === "REVISION_CONFLICT" || error.code === "CONFLICT"
-          ? readConflicts(error.details)
-          : [];
-      // A refused revision wrote nothing: the skill is skipped and the push goes on.
-      if (conflicts.length > 0 || error.code === "REVISION_CONFLICT") {
-        skip(conflicts.length > 0 ? conflicts : [{ kind: "skill", name: asset.name }]);
-        continue;
-      }
-      writeError(
-        options,
-        `${asset.key}: ${error.code ?? "refused"}: ${error.message}. ${skillsWritten || batchWritten ? "What is reported above was applied; nothing after it." : "Nothing was applied."}`
-      );
-      return 1;
     }
   }
   const guardrailsWritten = await writeGuardrails(api, {
@@ -673,8 +673,13 @@ async function syncBatch(
   api: ConfigApi,
   initial: SyncBatch,
   options: ConfigCommandOptions,
-  skipped: SkippedAssets
+  skipped: SkippedAssets,
+  /** Skills with files were written before the batch: a refusal of the batch leaves them. */
+  skillsWritten: boolean
 ): Promise<SyncOutput | "empty" | undefined> {
+  const nothingApplied = skillsWritten
+    ? "the skills written above stay, nothing after them was applied"
+    : "nothing was applied";
   let batch = initial;
   // Each refusal it continues after takes at least one item or the default out of the batch.
   for (;;) {
@@ -687,7 +692,7 @@ async function syncBatch(
       if (outcome.status === "pending_approval") {
         writeError(
           options,
-          `The push waits for an approval on the instance and nothing was applied yet (Operation Run ${outcome.operationRunId}). When it is approved, run 'catalyst config pull' to record the new revisions.`
+          `The push waits for an approval on the instance and ${nothingApplied} yet (Operation Run ${outcome.operationRunId}). When it is approved, run 'catalyst config pull' to record the new revisions.`
         );
         return undefined;
       }
@@ -715,7 +720,12 @@ async function syncBatch(
       if (conflicts.length > 0 || defaultAgentConflict) {
         writeError(
           options,
-          formatPushConflict(conflicts, defaultAgentConflict, options, NOTHING_APPLIED_HEADER)
+          formatPushConflict(
+            conflicts,
+            defaultAgentConflict,
+            options,
+            `Push conflict; ${nothingApplied}.`
+          )
         );
         return undefined;
       }
@@ -723,7 +733,9 @@ async function syncBatch(
       writeError(
         options,
         formatRefusal(
-          refusal.validation ? "Validation failed" : "Push refused; nothing was applied",
+          refusal.validation
+            ? `Validation failed${skillsWritten ? `; ${nothingApplied}` : ""}`
+            : `Push refused; ${nothingApplied}`,
           refusal
         )
       );
@@ -1167,8 +1179,6 @@ export function formatRefusal(title: string, refusal: RefusedBatch): string {
   }
   return `${title}:\n${refusal.lines.map((line) => `- ${line}`).join("\n")}`;
 }
-
-const NOTHING_APPLIED_HEADER = "Push conflict; nothing was applied.";
 
 function formatPushConflict(
   conflicts: readonly AssetConflict[],

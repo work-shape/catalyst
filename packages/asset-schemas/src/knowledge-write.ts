@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { KNOWLEDGE_DOCUMENT_TEXT_MAX_BYTES } from "./contract-values";
+import { KNOWLEDGE_DOCUMENT_TEXT_MAX_BYTES } from "./contract-values/knowledge-documents";
 import { operationBatchResultSchema, workflowDatasetReferenceSchema } from "./operation-batch";
 
 // KBW-0 freezes these contracts before KBW-1, PROC-W and REC-W implement them. These

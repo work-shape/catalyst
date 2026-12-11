@@ -14,6 +14,9 @@ export const ADMINISTRATION_ACTIONS = [
   // Setting the central policy of operations on Instance > Policies and locking "Always allow"
   // (OP-2). Instance admins hold it.
   "policy.manage",
+  // Adding, changing and removing the execution profiles of agent step boxes: their limits and
+  // the hosts a box with network reaches (agent-workspace.md). Instance admins hold it.
+  "execution_profiles.manage",
   // Usage by named person beyond one's own (LU-3, limits spec 3.4): the Users view of the
   // instance, and an owner's figures per member of a workspace. A separate right because the
   // works council has a say on it (BetrVG section 87(1) no. 6).

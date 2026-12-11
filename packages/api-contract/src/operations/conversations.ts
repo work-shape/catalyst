@@ -425,7 +425,7 @@ export const conversationOperations = {
     id: "conversations.runs.start",
     method: "POST",
     path: "/api/v1/conversations/:conversationId/runs",
-    summary: "Send a message, starting a run or queueing a follow-up",
+    summary: "Send a message, starting a run or queueing a follow-up, or try a failed run again",
     tag: "Conversations",
     auth: "user",
     scope: "conversation:write",

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONNECTION_NAME_PATTERN } from "./contract-values";
+import { CONNECTION_NAME_PATTERN } from "./contract-values/connections";
 import { localizedStringSchema } from "./schemas";
 
 // A tool an instance adds without a release (TOOL-1, platform-access.md, section 3a): an asset

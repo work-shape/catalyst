@@ -1,6 +1,6 @@
 {
   "name": "catalyst-public",
-  "version": "0.8.0-rc.66",
+  "version": "0.8.0-rc.67",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.29.3",

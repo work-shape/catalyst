@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OPERATION_EFFECTS, OPERATION_SOURCE_KINDS } from "./contract-values";
+import { OPERATION_EFFECTS, OPERATION_SOURCE_KINDS } from "./contract-values/callable-operations";
 
 // One operation a step of a Workflow may call, as the HTTP listing `operations.list_callable`
 // and the agent's `platform.assets.operations` answer it (WF-EDIT-3). Both answer this shape,

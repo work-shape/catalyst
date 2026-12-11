@@ -10,6 +10,7 @@ import { z } from "zod";
 import { usageSafeguardsSchema } from "./configuration";
 import { auditActorSchema } from "./identity";
 import { timestampSchema } from "./shared";
+import { usageCostCorrectionSchema } from "./usage-corrections";
 
 /**
  * What an audit event or activity is about, as its reader may read it (UXA-1b3): the kind, and
@@ -149,7 +150,14 @@ export const modelUsageDailyBucketSchema = modelUsageWindowSummarySchema.extend(
 });
 
 export const modelUsageMonthlyBucketSchema = modelUsageWindowSummarySchema.extend({
-  month: z.string()
+  month: z.string(),
+  /** The month's usage cost corrections that are not voided (ADR-0035). Absent on older servers. */
+  corrections: z.array(usageCostCorrectionSchema).optional(),
+  /**
+   * What the month is billed: the settled cost of its events plus its corrections. Absent while
+   * that cost is not whole, and on older servers.
+   */
+  billableTotalMicros: z.number().int().optional()
 });
 
 /** What one purpose or one agent used of one model on one day. */
