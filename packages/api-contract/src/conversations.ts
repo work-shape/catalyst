@@ -1122,7 +1122,9 @@ export const subagentSummarySchema = z.object({
   description: z.string(),
   status: agentRunStatusSchema,
   startedAt: timestampSchema,
-  endedAt: timestampSchema.optional()
+  endedAt: timestampSchema.optional(),
+  /** The tool calls it has started so far, outside a private part: the actions its row counts. */
+  actionCount: z.number().int().nonnegative()
 });
 
 export const subagentListSchema = z.object({ items: z.array(subagentSummarySchema) });

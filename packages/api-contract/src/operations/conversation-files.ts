@@ -45,6 +45,8 @@ export const conversationFileOperations = {
     tag: "Conversation Files",
     auth: "user",
     scope: "conversation:read",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     query: listQuerySchema,
@@ -60,6 +62,8 @@ export const conversationFileOperations = {
     tag: "Conversation Files",
     auth: "user",
     scope: "conversation:write",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     multipart: true,
@@ -90,6 +94,8 @@ export const conversationFileOperations = {
     tag: "Conversation Files",
     auth: "user",
     scope: "conversation:write",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     response: json(draftAttachmentSchema),
@@ -104,6 +110,8 @@ export const conversationFileOperations = {
     tag: "Conversation Files",
     auth: "user",
     scope: "conversation:read",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     query: z.object({ download: z.string().optional() }),
@@ -119,6 +127,8 @@ export const conversationFileOperations = {
     tag: "Conversation Files",
     auth: "user",
     scope: "conversation:read",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     query: z.object({ inline: z.string().optional() }),

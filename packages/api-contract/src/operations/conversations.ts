@@ -94,6 +94,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "conversation:write",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     body: createConversationRequestSchema,
@@ -263,6 +265,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "conversation:read",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     response: json(conversationThreadSnapshotSchema),
@@ -277,6 +281,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "conversation:read",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     query: listQuerySchema,
@@ -365,6 +371,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "run:cancel",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     body: cancelRunRequestSchema,
@@ -429,6 +437,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "conversation:write",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     body: startConversationRunRequestSchema,
@@ -464,6 +474,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "conversation:write",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "changing",
     body: createConversationRunRequestSchema,
@@ -479,6 +491,8 @@ export const conversationOperations = {
     tag: "Conversations",
     auth: "user",
     scope: "run:observe",
+    // A personal key that names `conversation.start` reaches it (RUN-OUT).
+    personalKeyScope: "conversation_runs:start",
     requires: [],
     effect: "reading",
     query: z.object({ after: z.string().optional() }),

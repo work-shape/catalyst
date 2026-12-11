@@ -205,6 +205,40 @@ const commands: Readonly<Record<string, NamedCommand>> = {
     fromShape:
       'Knowledge Base query input must be a JSON object: {"sql": "select ..."} or {"query": "<named query>", "parameters": {...}}.'
   },
+  // The conversations of a key (RUN-OUT): chats it starts as its person, and reads back.
+  "chat create": {
+    operation: apiOperations["conversations.create"],
+    usage: "chat create [--from <file|->]",
+    from: true,
+    fromShape:
+      'Chat input must be a JSON object: {"title": "<title>", "collaborationWorkspaceId": "<workspace id>"}; both are optional.'
+  },
+  "chat start": {
+    operation: apiOperations["conversations.runs.create"],
+    usage: "chat start --from <file|->",
+    from: true,
+    fromShape:
+      'Chat start input must be a JSON object: {"message": {"text": "<message>"}, "idempotencyKey": "<key>", "agentName": "<agent>", "conversation": {"title": "<title>", "collaborationWorkspaceId": "<workspace id>"}}; agentName and conversation are optional.'
+  },
+  "chat send": {
+    operation: apiOperations["conversations.runs.start"],
+    usage: "chat send <conversation-id> --from <file|->",
+    param: "conversationId",
+    from: true,
+    fromShape:
+      'Chat send input must be a JSON object: {"message": {"text": "<message>"}, "idempotencyKey": "<key>"}.'
+  },
+  "chat show": {
+    operation: apiOperations["conversations.thread.get"],
+    usage: "chat show <conversation-id>",
+    param: "conversationId"
+  },
+  "chat cancel": {
+    operation: apiOperations["conversations.runs.cancel"],
+    usage: "chat cancel <conversation-id> <run-id>",
+    param: "conversationId",
+    secondParam: "runId"
+  },
   // The instance level of a key (CLI-PARITY-6a): read-only, one command per read operation.
   "usage show": { operation: apiOperations["usage.get_summary"], usage: "usage show" },
   "usage breakdown": {
@@ -637,6 +671,13 @@ Owner deletes. A key that names collaboration_workspace.manage for one workspace
 workspace only and neither lists nor creates workspaces. The key catalyst setup creates carries
 neither; tick them when you issue a key in Settings > API keys. No key issues a key, changes a
 password or deletes an account.
+chat create, start, send, show and cancel need the key's conversations: the key names
+conversation.start, ticked in Settings > API keys; catalyst setup never adds it. A chat the key
+starts is yours, and the key reads back only the chats it started itself. chat start creates a
+chat and sends its first message; chat send sends to one the key started once its run ended. For files, create the chat, upload each with catalyst call
+conversations.draft_attachments.upload, then send. A confirmation the agent asks waits in your
+Inbox; the key never decides one. Its agent publishes nothing and calls a Connection only where
+an admin exposed the operation to outside clients.
 Lists read every page. instance workspaces shows Shared Workspaces for agent availability
 and needs config_assets:write and agent.write; it is not the membership list.
 Options: --instance <name-or-url>, --dir <working-copy-dir>, --json, --help

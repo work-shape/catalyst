@@ -58,7 +58,13 @@ export const FIRST_PARTY_AUTH_SCOPES = [
   // key's call is asked for them, through the operation's `personalKeyScope`; `me:write` and
   // `collaboration_workspace:*` stay off every key.
   "account:manage",
-  "workspaces:manage"
+  "workspaces:manage",
+  // What a personal key that names `conversation.start` reaches of conversations (RUN-OUT):
+  // creating one, sending to it and starting its runs, following and cancelling them, uploading
+  // what the next message takes, and reading back the conversations that key created. Only a
+  // personal key's call is asked for it, through the operation's `personalKeyScope`;
+  // `conversation:*` and `run:*` stay off every key.
+  "conversation_runs:start"
 ] as const;
 
 export type ChatSessionAuthScope = (typeof CHAT_SESSION_AUTH_SCOPES)[number];
