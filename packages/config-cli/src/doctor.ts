@@ -3,7 +3,14 @@ import { createApiClient, ApiError } from "@work-shape/catalyst-api-client";
 import { RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
 import { assertSafeApiKeyExchangeUrl, instanceFetch } from "./api";
 import { connectApi, type ConfigCommandOptions } from "./command-support";
-import { cliCompatibilityError } from "./instance-output";
+import { cliCompatibilityError, speaksSameContract } from "./instance-output";
+
+/** Said where a newer server is accepted for the contract revision it shares with the CLI. */
+function sameContract(serverVersion: string, serverRevision: string | null): string {
+  return speaksSameContract(RELEASE_VERSION, serverVersion, serverRevision)
+    ? `, same contract revision ${serverRevision ?? ""}`
+    : "";
+}
 import { resolveInstanceUrl } from "./login";
 import type { CommandGroup } from "./command-groups/types";
 
@@ -58,12 +65,14 @@ async function doctor(options: ConfigCommandOptions): Promise<number> {
     address = `FAIL Address: ${displayUrl}; use the instance's HTTPS origin, without /api or a sign-in path`;
     assertSafeApiKeyExchangeUrl(url);
     let serverVersion: string | undefined;
+    let serverRevision: string | null = null;
     // Doctor keeps version failures separate from reachability. No credentials on this probe.
     const fetchImpl = instanceFetch(options.fetchImpl, {
       checkVersion: false,
       timeoutMs: 10_000,
-      onServerVersion: (version) => {
+      onServerVersion: (version, revision) => {
         serverVersion = version;
+        serverRevision = revision;
       }
     });
     const probe = createApiClient({ baseUrl: url, fetchImpl });
@@ -79,7 +88,7 @@ async function doctor(options: ConfigCommandOptions): Promise<number> {
     const mismatch =
       serverVersion === undefined
         ? undefined
-        : cliCompatibilityError(RELEASE_VERSION, serverVersion);
+        : cliCompatibilityError(RELEASE_VERSION, serverVersion, serverRevision);
     if (mismatch) {
       versions = `FAIL Versions: ${mismatch.message}`;
       signIn = "SKIP Sign-in: update the CLI first";
@@ -88,20 +97,24 @@ async function doctor(options: ConfigCommandOptions): Promise<number> {
     versions =
       serverVersion === undefined
         ? `SKIP Versions: CLI ${RELEASE_VERSION}; server has no version header`
-        : `OK Versions: CLI ${RELEASE_VERSION}; server ${serverVersion}`;
+        : `OK Versions: CLI ${RELEASE_VERSION}; server ${serverVersion}${sameContract(serverVersion, serverRevision)}`;
     signIn = "FAIL Sign-in: no working key; run catalyst login --instance <url>";
     rights = "SKIP Key rights: sign-in failed";
     const api = await connectApi(url, { ...options, fetchImpl });
     signIn = "OK Sign-in: API key accepted";
     rights = "FAIL Key rights: could not read effective rights";
     const context = await api.read((client) => client.platform.context.get());
-    const compatibility = cliCompatibilityError(RELEASE_VERSION, context.release.version);
+    const compatibility = cliCompatibilityError(
+      RELEASE_VERSION,
+      context.release.version,
+      serverRevision
+    );
     if (compatibility) {
       versions = `FAIL Versions: ${compatibility.message}`;
       rights = "SKIP Key rights: update the CLI first";
       throw compatibility;
     }
-    versions = `OK Versions: CLI ${RELEASE_VERSION}; server ${context.release.version}`;
+    versions = `OK Versions: CLI ${RELEASE_VERSION}; server ${context.release.version}${sameContract(context.release.version, serverRevision)}`;
     const instanceActions = new Set([...context.actions, ...context.instanceActions]).size;
     const workspaceActions = context.workspaces.reduce(
       (sum, workspace) => sum + workspace.actions.length,

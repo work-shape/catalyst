@@ -8,11 +8,19 @@ export type CommandInput = Readable & {
   setRawMode?: (mode: boolean) => unknown;
 };
 
+let processStdin: string | undefined;
+
 export async function readStdin(input: CommandInput): Promise<string> {
   input.setEncoding("utf8");
   let text = "";
   for await (const chunk of input) text += String(chunk);
+  if (input === process.stdin) processStdin = text;
   return text;
+}
+
+/** What this process read of its standard input, handed to the command run again after an update. */
+export function processStdinRead(): string | undefined {
+  return processStdin;
 }
 
 /** No readline output is attached: even pasted characters are never echoed. */

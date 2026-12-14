@@ -1,15 +1,39 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { type ConfigCliEnv, environmentUpdatedFrom, readConfigCliEnv } from "./env";
+import { RELEASE_VERSION } from "@work-shape/catalyst-api-contract";
+import {
+  type ConfigCliEnv,
+  environmentUpdatedFrom,
+  environmentWith,
+  readConfigCliEnv
+} from "./env";
+import { processStdinRead } from "./input";
 import { CliVersionError, older, releaseVersionOf } from "./instance-output";
 
 /** The package that is installed. Fixed: nothing the instance answers names another. */
 const PACKAGE = "@work-shape/catalyst-cli";
-/** The longest an install may take before it counts as failed. */
-const INSTALL_TIMEOUT_MS = 5 * 60_000;
+/**
+ * The longest an install may take before it counts as failed: short enough that an agent's
+ * call, often stopped after two minutes, still gets the error when the registry is unreachable.
+ */
+const INSTALL_TIMEOUT_MS = 90_000;
 
 interface Ran {
   status: number | null;
@@ -22,8 +46,6 @@ export interface SelfUpdateHost {
   /** The arguments of the command, run again after the update. */
   argv: readonly string[];
   env: ConfigCliEnv;
-  /** Whether a person is at the terminal: standard input and standard error are both one. */
-  interactive: boolean;
   platform: NodeJS.Platform;
   execPath: string;
   /** The folder of the package this process runs from. */
@@ -38,6 +60,21 @@ export interface SelfUpdateHost {
    * again, on the terminal, told the version it was updated from.
    */
   run: (file: string, args: readonly string[], options: { againFrom?: string }) => Ran;
+  /**
+   * Runs the work while no other `catalyst` process updates this install: an agent often runs
+   * several commands at once, and two npm installs of one package at once can break it.
+   */
+  exclusive: <T>(work: () => T) => T;
+  /**
+   * Why the update to the version in the background failed, kept for the commands after it;
+   * `write` with no reason forgets it.
+   */
+  backgroundFailure: {
+    read: (version: string) => string | undefined;
+    write: (version: string, reason?: string) => void;
+  };
+  /** Starts a program that outlives this process, with these variables added to its own. */
+  startDetached: (file: string, args: readonly string[], env: Record<string, string>) => void;
   stderr: (text: string) => void;
   exit: (code: number) => never;
 }
@@ -46,10 +83,12 @@ function isSet(value: string | undefined): boolean {
   return value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
 }
 
-/** A person at a terminal, no CI, no opt-out, and not already the command run again. */
-function mayUpdateItself(env: ConfigCliEnv, interactive: boolean): boolean {
+/**
+ * No CI, no opt-out, and not already the command run again. With or without a terminal: most
+ * commands are run by a coding agent, which has none.
+ */
+function mayUpdateItself(env: ConfigCliEnv): boolean {
   return (
-    interactive &&
     !isSet(env.CATALYST_NO_AUTO_UPDATE) &&
     !isSet(env.CI) &&
     env.CATALYST_CLI_UPDATED_FROM === undefined
@@ -59,19 +98,35 @@ function mayUpdateItself(env: ConfigCliEnv, interactive: boolean): boolean {
 type Installation =
   | { kind: "project"; folder: string; command: string }
   | { kind: "pnpm-global"; command: string }
+  | { kind: "runner"; command: string }
   | { kind: "elsewhere" };
+
+/** An argument as a shell takes it back: quoted where it holds more than plain characters. */
+function shellArgument(argument: string, platform: NodeJS.Platform): string {
+  // `,` and `@` mean something to PowerShell, so they are quoted too.
+  if (/^[A-Za-z0-9_./:=%+-]+$/u.test(argument)) return argument;
+  // PowerShell's single quotes double a quote inside; a POSIX shell closes and reopens them.
+  const quote = platform === "win32" ? "''" : "'\\''";
+  return `'${argument.replaceAll("'", quote)}'`;
+}
 
 /**
  * A CLI that a project installed: the folder before the first `node_modules` of its path holds
- * a `package.json` and is no npx or pnpm dlx cache. Answers the command that installs the
- * version there with the project's package manager.
+ * a `package.json`. Answers the command that installs the version there with the project's
+ * package manager. A run of npx or pnpm dlx has no install to update: it answers the same
+ * command run with the version.
  */
 function projectInstallation(host: SelfUpdateHost, version: string): Installation {
   const path = host.platform === "win32" ? win32 : posix;
   const parts = host.packageRoot.split(path.sep);
   const first = parts.indexOf("node_modules");
-  if (first <= 0 || parts.includes("_npx") || parts.includes("dlx")) return { kind: "elsewhere" };
   const spec = `${PACKAGE}@${version}`;
+  const runner = parts.includes("_npx") ? "npx" : parts.includes("dlx") ? "pnpm dlx" : undefined;
+  if (runner !== undefined) {
+    const args = host.argv.map((argument) => shellArgument(argument, host.platform));
+    return { kind: "runner", command: [runner, spec, ...args].join(" ") };
+  }
+  if (first <= 0) return { kind: "elsewhere" };
   // pnpm keeps its global packages in a project of its own: <pnpm home>/global/<n>/.
   if (parts[first - 2] === "global" && /^[0-9]+$/u.test(parts[first - 1] ?? "")) {
     return { kind: "pnpm-global", command: `pnpm add --global ${spec}` };
@@ -136,10 +191,73 @@ function installedVersion(host: SelfUpdateHost): { version?: string; bin?: strin
 }
 
 /**
- * On a CLI that does not match its instance: installs the instance's version of the CLI where
- * this one is installed globally and runs the same command again, once, with one line saying
- * so. Answers the error to report where it did not: today's, or for a project's CLI the
- * project's install command.
+ * The npm that manages this CLI's global install, where this CLI is that install. Only it is
+ * ever replaced: a project's copy, a run of npx and a checkout `npm link` points at stay.
+ */
+function globalNpm(host: SelfUpdateHost): { file: string; args: string[] } | undefined {
+  const npm = npmCommand(host);
+  if (npm === undefined) return undefined;
+  const path = host.platform === "win32" ? win32 : posix;
+  const root = host.run(npm.file, [...npm.args, "root", "--global"], {});
+  const globalRoot = root.status === 0 ? root.stdout.trim() : "";
+  const globalPackage = path.join(globalRoot, ...PACKAGE.split("/"));
+  try {
+    return globalRoot !== "" &&
+      !host.isLink(globalPackage) &&
+      host.realpath(globalPackage) === host.realpath(host.packageRoot)
+      ? npm
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Installs the version globally while no other command of this install does; answers why it
+ * failed, or nothing once the version is installed.
+ */
+function installRelease(
+  host: SelfUpdateHost,
+  npm: { file: string; args: string[] },
+  version: string
+): string | undefined {
+  return host.exclusive(() => {
+    // A command run at the same time may have installed it while this one waited.
+    if (installedVersion(host).version === version) return undefined;
+    const install = host.run(
+      npm.file,
+      [
+        ...npm.args,
+        "install",
+        "--global",
+        "--no-fund",
+        "--no-audit",
+        "--loglevel=error",
+        "--fetch-timeout=30000",
+        "--fetch-retries=1",
+        `${PACKAGE}@${version}`
+      ],
+      {}
+    );
+    return install.status === 0 && installedVersion(host).version === version
+      ? undefined
+      : lastErrorLine(`${install.stdout}\n${install.stderr}`);
+  });
+}
+
+/** The entry of the package installed at this CLI's folder, never a path outside it. */
+function installedEntry(host: SelfUpdateHost): string | undefined {
+  const path = host.platform === "win32" ? win32 : posix;
+  const entry = path.resolve(host.packageRoot, installedVersion(host).bin ?? "dist/index.js");
+  return entry.startsWith(host.packageRoot + path.sep) ? entry : undefined;
+}
+
+/**
+ * On a CLI that does not match its instance's contract: installs the instance's version of the
+ * CLI where this one is installed globally and runs the same command again, once, with one line
+ * saying so, at a terminal or not. Answers the error to report where it did not: today's, for a
+ * project's CLI the project's install command, for a run of npx or pnpm dlx the same command
+ * run with the instance's version.
  */
 export function updateToServerVersion(
   mismatch: CliVersionError,
@@ -159,55 +277,83 @@ export function updateToServerVersion(
   }
   // Only ever forward: an older version on an instance's word stays the person's decision.
   if (!older(mismatch.cliVersion, version)) return mismatch;
-  if (!mayUpdateItself(host.env, host.interactive)) return mismatch;
-  const npm = npmCommand(host);
+  if (!mayUpdateItself(host.env)) return mismatch;
+  const npm = globalNpm(host);
   if (npm === undefined) return mismatch;
-  const path = host.platform === "win32" ? win32 : posix;
-  // Only the global install npm manages is replaced; any other copy stays as it is.
-  const root = host.run(npm.file, [...npm.args, "root", "--global"], {});
-  const globalRoot = root.status === 0 ? root.stdout.trim() : "";
-  const globalPackage = path.join(globalRoot, ...PACKAGE.split("/"));
-  let ours: boolean;
-  try {
-    // A copy `npm link` points at, a checkout being developed, is never replaced.
-    ours =
-      globalRoot !== "" &&
-      !host.isLink(globalPackage) &&
-      host.realpath(globalPackage) === host.realpath(host.packageRoot);
-  } catch {
-    ours = false;
-  }
-  if (!ours) return mismatch;
 
   host.stderr(
-    `The instance runs ${version}; installing ${PACKAGE}@${version} in place of ${mismatch.cliVersion} and running the command again.\n`
+    `The instance runs ${version}; updating ${PACKAGE} from ${mismatch.cliVersion} to ${version} and running the command again.\n`
   );
-  const install = host.run(
-    npm.file,
-    [
-      ...npm.args,
-      "install",
-      "--global",
-      "--no-fund",
-      "--no-audit",
-      "--loglevel=error",
-      `${PACKAGE}@${version}`
-    ],
-    {}
-  );
-  const installed = installedVersion(host);
-  if (install.status !== 0 || installed.version !== version) {
-    host.stderr(
-      `Could not install ${PACKAGE}@${version}: ${lastErrorLine(`${install.stdout}\n${install.stderr}`)}\n`
-    );
+  const failure = installRelease(host, npm, version);
+  if (failure !== undefined) {
+    host.stderr(`Could not install ${PACKAGE}@${version}: ${failure}\n`);
     return mismatch;
   }
-  const entry = path.resolve(host.packageRoot, installed.bin ?? "dist/index.js");
-  if (!entry.startsWith(host.packageRoot + path.sep)) return mismatch;
+  const entry = installedEntry(host);
+  if (entry === undefined) return mismatch;
   const again = host.run(host.execPath, [entry, ...host.argv], {
     againFrom: mismatch.cliVersion
   });
   return host.exit(again.status ?? 1);
+}
+
+/**
+ * On an instance of a newer release that speaks this CLI's contract: the command goes on, with
+ * one line. A global install updates itself in a process of its own, so that the next command
+ * runs the instance's release; any other install is told its one command.
+ */
+export function noticeNewerSameContract(
+  cliVersion: string,
+  serverVersion: string,
+  host: SelfUpdateHost
+): void {
+  const version = releaseVersionOf(serverVersion);
+  if (version === undefined) return;
+  const still = `The instance runs ${version}; this CLI ${cliVersion} still works with it`;
+  const project = projectInstallation(host, version);
+  if (project.kind !== "elsewhere") {
+    const where =
+      project.kind === "project"
+        ? `to update, in ${project.folder} run`
+        : project.kind === "runner"
+          ? "next time run"
+          : "to update run";
+    host.stderr(`${still}; ${where}: ${project.command}\n`);
+    return;
+  }
+  const manual = `npm install --global ${PACKAGE}@${version}`;
+  const failed = host.backgroundFailure.read(version);
+  if (failed !== undefined) {
+    host.stderr(`${still}; updating it failed (${failed}); to update run: ${manual}\n`);
+    return;
+  }
+  const entry = installedEntry(host);
+  if (mayUpdateItself(host.env) && entry !== undefined && globalNpm(host) !== undefined) {
+    host.stderr(`${still}; updating ${PACKAGE} to ${version} in the background.\n`);
+    host.startDetached(host.execPath, [entry], { CATALYST_CLI_BACKGROUND_UPDATE: version });
+    return;
+  }
+  host.stderr(`${still}; to update run: ${manual}\n`);
+}
+
+/**
+ * The process `noticeNewerSameContract` starts: installs the version where this CLI is
+ * installed globally, then lets the new version refresh the skills `catalyst setup` wrote.
+ * Says nothing itself: a failure is kept for the next command to report.
+ */
+export function updateInBackground(version: string, host: SelfUpdateHost = processHost([])): void {
+  const release = releaseVersionOf(version);
+  if (release === undefined || !older(RELEASE_VERSION, release)) return;
+  if (!mayUpdateItself(host.env)) return;
+  const npm = globalNpm(host);
+  if (npm === undefined) return;
+  const failure = installRelease(host, npm, release);
+  // Kept, so that the next commands say why and name the command instead of trying again.
+  host.backgroundFailure.write(release, failure);
+  if (failure !== undefined) return;
+  const entry = installedEntry(host);
+  if (entry !== undefined)
+    host.run(host.execPath, [entry, "--version"], { againFrom: RELEASE_VERSION });
 }
 
 interface SelfUpdateState {
@@ -215,6 +361,8 @@ interface SelfUpdateState {
   /** Set once an answer of the instance passed the version check. */
   answered: boolean;
   attempt?: Promise<CliVersionError>;
+  /** Set once the command said that a newer release of its contract runs. */
+  noticed?: boolean;
 }
 
 let state: SelfUpdateState | undefined;
@@ -237,6 +385,14 @@ export function onCliVersionMismatch(mismatch: CliVersionError): Promise<CliVers
   return active.attempt;
 }
 
+/** Called by `instanceFetch` on an answer of a newer release of this CLI's contract. */
+export function onNewerSameContract(serverVersion: string): void {
+  const active = state;
+  if (active === undefined || active.noticed === true) return;
+  active.noticed = true;
+  noticeNewerSameContract(RELEASE_VERSION, serverVersion, active.host);
+}
+
 /**
  * Turns the self-update on for this process, the `catalyst` command run with `argv`, and
  * answers how to turn it off. Tests pass the host.
@@ -252,14 +408,19 @@ export function enableSelfUpdate(
   };
 }
 
+function installedPackageRoot(): string {
+  return realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(/[\\/]$/u, "");
+}
+
 function processHost(argv: readonly string[]): SelfUpdateHost {
+  const packageRoot = installedPackageRoot();
+  const failedFile = updateFile(packageRoot, "failed");
   return {
     argv,
     env: readConfigCliEnv(),
-    interactive: process.stdin.isTTY === true && process.stderr.isTTY === true,
     platform: process.platform,
     execPath: process.execPath,
-    packageRoot: realpathSync(fileURLToPath(new URL("..", import.meta.url))).replace(/[\\/]$/u, ""),
+    packageRoot,
     exists: existsSync,
     readText: (path) => {
       try {
@@ -277,11 +438,17 @@ function processHost(argv: readonly string[]): SelfUpdateHost {
       }
     },
     run: (file, args, options) => {
+      // Input the command read before its first request is gone: the command run again gets it.
+      const input = options.againFrom === undefined ? undefined : processStdinRead();
       const result = spawnSync(file, args, {
         shell: false,
         windowsHide: true,
         ...(options.againFrom !== undefined
-          ? { stdio: "inherit", env: environmentUpdatedFrom(options.againFrom) }
+          ? {
+              stdio: [input === undefined ? "inherit" : "pipe", "inherit", "inherit"],
+              ...(input === undefined ? {} : { input }),
+              env: environmentUpdatedFrom(options.againFrom)
+            }
           : { encoding: "utf8", timeout: INSTALL_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 })
       });
       return {
@@ -290,7 +457,118 @@ function processHost(argv: readonly string[]): SelfUpdateHost {
         stderr: typeof result.stderr === "string" ? result.stderr : ""
       };
     },
+    exclusive: (work) => {
+      const release = lockInstall(packageRoot);
+      try {
+        return work();
+      } finally {
+        release();
+      }
+    },
+    backgroundFailure: {
+      read: (version) => {
+        try {
+          const [failed, ...reason] = readFileSync(failedFile, "utf8").split("\n");
+          return failed === version ? reason.join(" ").trim() || "npm gave no reason" : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      write: (version, reason) => {
+        try {
+          if (reason === undefined) rmSync(failedFile, { force: true });
+          else writeFileSync(failedFile, `${version}\n${reason}\n`);
+        } catch {
+          // Without the note the next command tries again.
+        }
+      }
+    },
+    startDetached: (file, args, env) => {
+      try {
+        spawn(file, args, {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+          env: environmentWith(env)
+        }).unref();
+      } catch {
+        // The next command tries again.
+      }
+    },
     stderr: (text) => process.stderr.write(text),
     exit: (code) => process.exit(code)
   };
+}
+
+function errorCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
+}
+
+/** Whether the lock is held, gone (released since), or stale: its process ended or it is too old. */
+function lockHolder(lock: string): "held" | "gone" | "stale" {
+  try {
+    if (Date.now() - statSync(lock).mtimeMs > INSTALL_TIMEOUT_MS) return "stale";
+    const pid = Number(readFileSync(lock, "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return "held";
+    process.kill(pid, 0);
+    return "held";
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "ENOENT") return "gone";
+    // EPERM: the process lives, under another user.
+    return code === "EPERM" ? "held" : "stale";
+  }
+}
+
+/**
+ * Takes a lock file of this install in the temporary folder, waiting while a live process holds
+ * it; one whose process ended or that is older than an install may take is taken over. Past
+ * the longest wait the update goes ahead without it. Answers how to release it.
+ */
+/** A file of the update of this install in the temporary folder: its lock, or its failure. */
+function updateFile(packageRoot: string, suffix: "lock" | "failed"): string {
+  const id = createHash("sha256").update(packageRoot).digest("hex").slice(0, 16);
+  return join(tmpdir(), `catalyst-cli-update-${id}.${suffix}`);
+}
+
+/**
+ * Waits while another process updates this install, so that a command started meanwhile
+ * never loads a package npm is replacing.
+ */
+export function waitForUpdateInProgress(): void {
+  const lock = updateFile(installedPackageRoot(), "lock");
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 15_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < deadline && lockHolder(lock) === "held") Atomics.wait(pause, 0, 0, 250);
+}
+
+function lockInstall(packageRoot: string): () => void {
+  const lock = updateFile(packageRoot, "lock");
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + 15_000;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (Date.now() < deadline) {
+    try {
+      const file = openSync(lock, "wx");
+      writeSync(file, String(process.pid));
+      closeSync(file);
+      return () => rmSync(lock, { force: true });
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST") return () => undefined;
+      const holder = lockHolder(lock);
+      if (holder === "gone") continue;
+      if (holder === "stale") {
+        // Renamed first, so that of the commands that found it stale only one removes it.
+        const taken = `${lock}.${String(process.pid)}`;
+        try {
+          renameSync(lock, taken);
+          rmSync(taken, { force: true });
+        } catch {
+          // Another command took it over first.
+        }
+        continue;
+      }
+      Atomics.wait(pause, 0, 0, 250);
+    }
+  }
+  return () => undefined;
 }

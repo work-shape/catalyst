@@ -160,6 +160,8 @@ export const safeConfigSchema = z.object({
       allowAgentDeletion: z.boolean().default(false),
       allowDefaultAgentChange: z.boolean().default(false),
       allowSkillEditing: z.boolean().default(false),
+      /** Every person may build agents and skills in their own Personal Workspace. */
+      allowPersonalBuilding: z.boolean().default(false),
       agentSkillChanges: z
         .object({ enabled: z.boolean(), allowSkillCreation: z.boolean() })
         .default({ enabled: false, allowSkillCreation: false })

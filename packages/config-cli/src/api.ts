@@ -15,8 +15,8 @@ import {
   type OperationInput
 } from "@work-shape/catalyst-api-client";
 
-import { CliVersionError, cliCompatibilityError } from "./instance-output";
-import { onCliVersionMismatch, onInstanceAnswer } from "./self-update";
+import { CliVersionError, cliCompatibilityError, speaksSameContract } from "./instance-output";
+import { onCliVersionMismatch, onInstanceAnswer, onNewerSameContract } from "./self-update";
 
 export class ConfigApiError extends Error {
   readonly status: number;
@@ -273,7 +273,7 @@ export function instanceFetch(
   fetchImpl?: FetchImpl,
   diagnostics: {
     checkVersion?: boolean;
-    onServerVersion?: (version: string) => void;
+    onServerVersion?: (version: string, contractRevision: string | null) => void;
     timeoutMs?: number;
   } = {}
 ): FetchImpl {
@@ -292,11 +292,18 @@ export function instanceFetch(
     const response = await send(input, { ...init, headers, signal });
     const serverVersion = response.headers.get("catalyst-server-version");
     if (serverVersion !== null) {
-      diagnostics.onServerVersion?.(serverVersion);
-      const mismatch = cliCompatibilityError(RELEASE_VERSION, serverVersion);
+      const serverRevision = response.headers.get("catalyst-contract-revision");
+      diagnostics.onServerVersion?.(serverVersion, serverRevision);
+      const mismatch = cliCompatibilityError(RELEASE_VERSION, serverVersion, serverRevision);
       if (diagnostics.checkVersion !== false && mismatch) {
         await response.body?.cancel();
         throw mismatch instanceof CliVersionError ? await onCliVersionMismatch(mismatch) : mismatch;
+      }
+      if (
+        diagnostics.checkVersion !== false &&
+        speaksSameContract(RELEASE_VERSION, serverVersion, serverRevision)
+      ) {
+        onNewerSameContract(serverVersion);
       }
     }
     onInstanceAnswer();

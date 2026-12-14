@@ -13,6 +13,8 @@ export interface ConfigCliEnv {
   readonly CATALYST_NO_AUTO_UPDATE?: string | undefined;
   /** Set by the CLI on the command it runs again after updating itself: the old version. */
   readonly CATALYST_CLI_UPDATED_FROM?: string | undefined;
+  /** Set on the process the CLI starts to update itself in the background: the version. */
+  readonly CATALYST_CLI_BACKGROUND_UPDATE?: string | undefined;
   /** Set by CI services; there the CLI never updates itself. */
   readonly CI?: string | undefined;
   /** Handed on to a code tool's handler that `catalyst tool run` or `put` starts, with HOME. */
@@ -40,7 +42,14 @@ export function toolHandlerEnv(env?: ConfigCliEnv): Record<string, string> {
   return kept;
 }
 
+/** This process's environment with these variables added: for a process the CLI starts. */
+export function environmentWith(variables: Record<string, string>): NodeJS.ProcessEnv {
+  return { ...process.env, ...variables };
+}
+
 /** This process's environment and the version the command run again was updated from. */
 export function environmentUpdatedFrom(version: string): NodeJS.ProcessEnv {
-  return { ...process.env, CATALYST_CLI_UPDATED_FROM: version };
+  const env: NodeJS.ProcessEnv = { ...process.env, CATALYST_CLI_UPDATED_FROM: version };
+  delete env.CATALYST_CLI_BACKGROUND_UPDATE;
+  return env;
 }

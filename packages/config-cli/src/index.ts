@@ -5,13 +5,19 @@ import { commandGroups } from "./command-groups";
 import { assetsGroup } from "./command-groups/assets";
 import type { CliRuntimeOptions } from "./cli-runtime";
 import { readConfigCliEnv } from "./env";
-import { enableSelfUpdate } from "./self-update";
+import { enableSelfUpdate, updateInBackground, waitForUpdateInProgress } from "./self-update";
 import { refreshWrittenSkills } from "./setup";
 
 export * from "./api";
-export { CliVersionError, cliCompatibilityError, releaseVersionOf } from "./instance-output";
+export {
+  CliVersionError,
+  cliCompatibilityError,
+  releaseVersionOf,
+  speaksSameContract
+} from "./instance-output";
 export {
   enableSelfUpdate,
+  noticeNewerSameContract,
   npmCommand,
   type SelfUpdateHost,
   updateToServerVersion
@@ -47,6 +53,11 @@ const entryPath = process.argv[1];
 // The bin is reached through a node_modules symlink, so compare resolved paths.
 if (entryPath && import.meta.url === pathToFileURL(realpathSync(entryPath)).href) {
   const env = readConfigCliEnv();
+  if (env.CATALYST_CLI_BACKGROUND_UPDATE !== undefined) {
+    updateInBackground(env.CATALYST_CLI_BACKGROUND_UPDATE);
+    process.exit(0);
+  }
+  waitForUpdateInProgress();
   if (env.CATALYST_CLI_UPDATED_FROM !== undefined) {
     // The command run again after this version replaced an older one: skills setup wrote follow.
     const refreshed = await refreshWrittenSkills(env).catch(() => []);

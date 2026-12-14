@@ -161,6 +161,12 @@ function compareResponses(
       );
     }
   }
+  // A caller reads a success it does not know with the schema of one it knows, or not at all.
+  for (const status of Object.keys(after.responses)) {
+    if (status.startsWith("2") && !(status in before.responses)) {
+      report(`the operation may now answer ${status}`);
+    }
+  }
 }
 
 function compareSchemas(

@@ -16,7 +16,7 @@ import { artifactPath, generateArtifact } from "./openapi-artifact";
 
 const packageDir = dirname(artifactPath);
 const manifest = z
-  .object({ name: z.string(), version: z.string() })
+  .object({ name: z.string(), version: z.string(), catalystContractRevision: z.number().int() })
   .parse(JSON.parse(await readFile(join(packageDir, "package.json"), "utf8")));
 
 function npm(args: string[]): unknown {
@@ -70,6 +70,92 @@ async function releasedDocument(version: string): Promise<ReleasedDocument[]> {
   }
 }
 
+/** SemVer precedence of two release versions, prereleases included. */
+function precedence(left: string, right: string): number {
+  const parts = (version: string) => {
+    const [core = "", pre] = version.split("+")[0]?.split(/-(.*)/su) ?? [];
+    return { core: core.split(".").map(Number), pre: pre?.split(".") };
+  };
+  const [a, b] = [parts(left), parts(right)];
+  const index = [0, 1, 2].find((at) => a.core[at] !== b.core[at]);
+  if (index !== undefined) return (a.core[index] ?? 0) - (b.core[index] ?? 0);
+  if (!a.pre || !b.pre) return a.pre ? -1 : b.pre ? 1 : 0;
+  for (let at = 0; at < Math.max(a.pre.length, b.pre.length); at += 1) {
+    const [x, y] = [a.pre[at], b.pre[at]];
+    if (x === y) continue;
+    if (x === undefined || y === undefined) return x === undefined ? -1 : 1;
+    const [numericX, numericY] = [/^\d+$/u.test(x), /^\d+$/u.test(y)];
+    if (numericX && numericY) return Number(x) - Number(y);
+    if (numericX !== numericY) return numericX ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * The newest published release, up to this package's own version, that speaks this contract
+ * revision. A CLI of it accepts a server of this revision, so this document must serve it.
+ */
+function newestReleaseOfRevision(): string | undefined {
+  const versions = [
+    z.union([z.string(), z.array(z.string())]).parse(npm(["view", manifest.name, "versions"]))
+  ]
+    .flat()
+    .filter((version) => precedence(version, manifest.version) <= 0);
+  if (versions.length === 0) return undefined;
+  // One entry per version: a string where the release has no revision, else an object.
+  const entry = z.union([
+    z.string(),
+    z.object({ version: z.string(), catalystContractRevision: z.number().optional() })
+  ]);
+  const entries = [
+    z
+      .union([entry, z.array(entry)])
+      .parse(
+        npm([
+          "view",
+          `${manifest.name}@${versions.join(" || ")}`,
+          "version",
+          "catalystContractRevision"
+        ])
+      )
+  ].flat();
+  return entries
+    .flatMap((item) =>
+      typeof item !== "string" &&
+      item.catalystContractRevision === manifest.catalystContractRevision
+        ? [item.version]
+        : []
+    )
+    .sort((left, right) => precedence(right, left))[0];
+}
+
+const current: unknown = JSON.parse(generateArtifact());
+
+const revisionRelease = newestReleaseOfRevision();
+const revisionDocument =
+  revisionRelease === undefined ? undefined : (await releasedDocument(revisionRelease))[0];
+if (revisionDocument) {
+  const findings = findBreakingChanges(revisionDocument.document, current);
+  if (findings.length > 0) {
+    console.error(
+      `[check:contract] breaking changes against ${revisionDocument.tag}, which speaks contract revision ${manifest.catalystContractRevision}:`
+    );
+    for (const finding of findings) console.error(`  ${finding}`);
+    console.error(
+      `[check:contract] a CLI of that release accepts this server while the revision is the same; keep the change compatible, or raise catalystContractRevision in packages/api-contract/package.json to ${manifest.catalystContractRevision + 1} so that such a CLI updates before it runs`
+    );
+    process.exit(1);
+  }
+  console.log(
+    `[check:contract] no breaking change against ${revisionDocument.tag}, the newest release of contract revision ${manifest.catalystContractRevision}`
+  );
+} else {
+  console.log(
+    `[check:contract] no published release speaks contract revision ${manifest.catalystContractRevision} yet; nothing to hold it against`
+  );
+}
+
 const versions = releaseVersions();
 let baseline: ReleasedDocument | undefined;
 for (const version of versions) {
@@ -83,7 +169,6 @@ if (!baseline) {
   process.exit(0);
 }
 
-const current: unknown = JSON.parse(generateArtifact());
 const findings = findBreakingChanges(baseline.document, current);
 if (findings.length > 0) {
   console.error(`[check:contract] breaking changes against ${baseline.tag}:`);

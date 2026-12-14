@@ -1,4 +1,8 @@
-import { RELEASE_VERSION, type PlatformDocs } from "@work-shape/catalyst-api-contract";
+import {
+  CONTRACT_REVISION,
+  RELEASE_VERSION,
+  type PlatformDocs
+} from "@work-shape/catalyst-api-contract";
 
 /** SemVer precedence: build metadata does not affect it; numeric prerelease parts sort numerically. */
 function versionParts(version: string) {
@@ -63,17 +67,36 @@ export function formatDocs(docs: PlatformDocs): string {
   return [...sections].map(([section, pages]) => `${section}\n${pages.join("\n")}`).join("\n\n");
 }
 
-/** CLI and server ship one contract per release; build metadata does not change it. */
+/**
+ * Whether a server of a newer release still speaks this CLI's contract: it names the same
+ * contract revision. Such a CLI keeps working; `check:contract` holds every release of a
+ * revision to the callers of the ones before it. A server older than the CLI may lack what
+ * the CLI calls, and a server that names no revision predates the rule.
+ */
+export function speaksSameContract(
+  cliVersion: string,
+  serverVersion: string,
+  serverRevision: string | null | undefined
+): boolean {
+  return serverRevision === String(CONTRACT_REVISION) && older(cliVersion, serverVersion);
+}
+
+/**
+ * The CLI must be the server's release, build metadata aside, unless the server is a newer
+ * release of the same contract revision.
+ */
 export function cliCompatibilityError(
   cliVersion: string,
-  serverVersion: string
+  serverVersion: string,
+  serverRevision?: string | null
 ): Error | undefined {
   if (!versionParts(cliVersion) || !versionParts(serverVersion)) {
     return new Error(
       "The instance did not report a valid release version; check its address with 'catalyst doctor'."
     );
   }
-  return cliVersion.split("+")[0] === serverVersion.split("+")[0]
+  return cliVersion.split("+")[0] === serverVersion.split("+")[0] ||
+    speaksSameContract(cliVersion, serverVersion, serverRevision)
     ? undefined
     : new CliVersionError(cliVersion, serverVersion);
 }

@@ -217,7 +217,19 @@ export const connectionDetailSchema = z.object({
   /** Only for a shared Connection that takes a test credential, or where one is stored. */
   testCredential: connectionTestCredentialSchema.optional(),
   /** Only for a personal MCP Connection that takes each person's own token: the reader's. */
-  ownToken: connectionOwnTokenSchema.optional()
+  ownToken: connectionOwnTokenSchema.optional(),
+  /**
+   * Only for a shared Connection whose type bounds its operations by folders a person can
+   * choose by name: the setting that holds `{ folders, exclude? }` and its bounds.
+   */
+  folderAccess: z
+    .object({
+      setting: z.string(),
+      maxFolders: z.number().int().positive(),
+      maxExcludes: z.number().int().nonnegative(),
+      wholeMember: z.string().optional()
+    })
+    .optional()
 });
 
 /**
