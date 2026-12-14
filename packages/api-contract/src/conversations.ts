@@ -838,6 +838,11 @@ export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
      * person sets it nothing else holds the call (OP-6).
      */
     alwaysAllow: z.literal(true).optional(),
+    /**
+     * Why the card offers no "Always allow" where only the personal-data floor holds the call:
+     * the chat holds data of the person's own Connections and the target is one others see.
+     */
+    alwaysAllowWithheld: z.literal("personal_data").optional(),
     /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
     guardrails: z.array(guardrailAnswerRefSchema).optional(),
     expiresAt: timestampSchema
@@ -987,6 +992,8 @@ const toolCallDecisionSchema = z.object({
   simulation: z.unknown().optional(),
   /** The person may answer "Always allow": the admin permits it and nothing else holds the call. */
   alwaysAllow: z.literal(true).optional(),
+  /** Why "Always allow" is not offered, where the card says it. */
+  alwaysAllowWithheld: z.literal("personal_data").optional(),
   /** The guardrails that warned on the call, or will ask for an approval after it (GR-3). */
   guardrails: z.array(guardrailAnswerRefSchema).optional(),
   expiresAt: timestampSchema

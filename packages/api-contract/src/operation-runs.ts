@@ -160,6 +160,12 @@ export const operationRunSchema = z.object({
   finishedAt: timestampSchema.optional(),
   /** When a waiting run expires unexecuted. */
   expiresAt: timestampSchema.optional(),
+  /**
+   * On a run that waits for its caller's confirmation and offers "Always allow", read by that
+   * caller: how often they confirmed a call of this operation by their agents in the last 90
+   * days, counted over their 50 most recent such calls.
+   */
+  confirmedBefore: z.number().int().min(0).optional(),
   /** Where this run is read. */
   href: z.string()
 });
