@@ -74,11 +74,12 @@ export const executionProfileSchema = z.object({
 
 /**
  * What the release decides about every profile of the instance, for whoever writes one: the
- * images by key, and what holds for a profile with network. The ceilings of the limits are the
- * limits of `standard`.
+ * images by key, and what holds for a profile with network. Each image has its own limits.
+ * Older servers return just the limits of the standard profile in the list.
  */
 export const executionProfileReleaseSchema = z.object({
   images: z.array(z.string()),
+  imageCeilings: z.record(z.string(), executionProfileLimitsSchema).optional(),
   /** Boxes with network run without the sandboxed runtime: a development machine's setting. */
   networkWithoutSandboxedRuntime: z.boolean(),
   /** Why no profile of this instance may have network, where none may. */

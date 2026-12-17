@@ -480,7 +480,9 @@ export const capabilityPackageSchema = z.object({
     })
   ),
   /** The agents the reader may read that hold one of its tools or skills. */
-  agents: z.array(z.object({ name: z.string(), title: z.string() }))
+  agents: z.array(z.object({ name: z.string(), title: z.string() })),
+  /** True where every agent is given one of its tools, whatever its definition lists. */
+  everyAgent: z.boolean().optional()
 });
 
 export const capabilitiesSchema = z.object({ packages: z.array(capabilityPackageSchema) });
