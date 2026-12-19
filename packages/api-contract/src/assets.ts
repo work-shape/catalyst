@@ -1067,6 +1067,7 @@ export const assetSyncRefusedItemSchema = z.object({
     .object({
       code: z.string(),
       message: z.string(),
+      reason: z.string().optional(),
       action: z.string().optional(),
       /** Told to a caller who may read the asset, as in `details.conflicts`. */
       currentRevision: revisionNumberSchema.nullable().optional()

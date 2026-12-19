@@ -95,7 +95,50 @@ const ingestItemIdentity = z.strictObject({
   metadata: z.record(z.string(), z.json()).optional(),
   text: z.never().optional(),
   fileId: z.never().optional(),
-  fetch: z.never().optional()
+  fetch: z.never().optional(),
+  youtube: z.never().optional()
+});
+
+// Owner-supplied timed captions, never a request to fetch a video. A row is one
+// source item, including on an invalid refresh, so a complete pass still names it.
+// The cue count and length bound even a fully multi-byte transcript below 25 MiB.
+const captionTime = z.number().int().min(0).max(359_999_999);
+const youtubeCaptions = z.strictObject({
+  itemId: z.string().regex(/^youtube:[A-Za-z0-9_-]{11}$/u),
+  text: z.never().optional(),
+  fileId: z.never().optional(),
+  fetch: z.never().optional(),
+  youtube: z.strictObject({
+    rightsConfirmed: z.literal(true),
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(150)
+      .regex(/^[^/\\\p{Cc}]+$/u),
+    cues: z
+      .array(
+        z.strictObject({
+          startMs: captionTime,
+          endMs: captionTime,
+          text: z
+            .string()
+            .trim()
+            .min(1)
+            .max(512)
+            .regex(/^[^\p{Cc}]+$/u)
+        })
+      )
+      .min(1)
+      .max(10_000)
+      .refine(
+        (cues) =>
+          cues.every(
+            (cue, i) => cue.endMs > cue.startMs && cue.startMs >= (cues[i - 1]?.startMs ?? 0)
+          ),
+        "Expected positive cue durations in start-time order"
+      )
+  })
 });
 
 /** Exactly one content, in both the TypeScript type and the runtime schema. */
@@ -104,9 +147,10 @@ export const knowledgeIngestItemSchema = z
     [
       ingestItemIdentity.extend({ text }),
       ingestItemIdentity.extend({ fileId: id }),
-      ingestItemIdentity.extend({ fetch: knowledgeIngestFetchSchema })
+      ingestItemIdentity.extend({ fetch: knowledgeIngestFetchSchema }),
+      youtubeCaptions
     ],
-    { error: "knowledge_item_invalid: Supply exactly one of text, fileId or fetch" }
+    { error: "knowledge_item_invalid: Supply exactly one of text, fileId, fetch or youtube" }
   )
   .superRefine((item, context) => {
     if (item.fetch !== undefined)
