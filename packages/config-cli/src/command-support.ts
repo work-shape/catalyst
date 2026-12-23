@@ -14,7 +14,7 @@ import {
 import { sha256Hex as assetHash } from "./sha256";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { ConfigApiError, createConfigApi, type ConfigApi } from "./api";
+import { ConfigApiError, createConfigApi, type ConfigApi, type ConfigApiOptions } from "./api";
 import { refuseLinks, writeFolderFiles, sha256 } from "./asset-folder";
 import { extraHashes, fileBytes, folderHashes, type SkillFolderFile } from "./skill-folder";
 import { credentialOrigin, readStoredCredential } from "./credentials";
@@ -63,7 +63,7 @@ export interface ConfigCommandOptions {
   workspace?: string;
   assetKind?: AssetKindName;
   assetName?: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: ConfigApiOptions["fetchImpl"];
   /** Waits between tries of a call. Tests pass one that does not wait. */
   sleep?: (milliseconds: number) => Promise<void>;
   env?: Readonly<Record<string, string | undefined>>;
@@ -775,6 +775,8 @@ export function formatCommandError(error: unknown): string {
 export function keyScopeHint(error: ConfigApiError): string | undefined {
   const details = isRecord(error.details) ? error.details : undefined;
   if (error.status !== 403 || details?.reason !== "outside_key_scope") return undefined;
+  if (details.action === "module_operation.call")
+    return "Create a new key with Business module functions checked in Settings > API keys, or select it when confirming catalyst login.";
   const right = typeof details.action === "string" ? ` '${details.action}'` : "";
   return `Your account holds the right${right}, but this API key does not carry it: a key carries only the rights ticked when it was issued, so a right you were given after that is missing from it. Run 'catalyst login' and confirm a new key with the right ticked; it replaces the saved key. Where CATALYST_API_KEY is set, create a new key in Settings > API keys and set that instead.`;
 }

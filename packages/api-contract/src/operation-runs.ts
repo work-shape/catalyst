@@ -10,6 +10,8 @@ import {
 import { z } from "zod";
 import { timestampSchema } from "./shared";
 
+export type { OpenOperationRunStatus } from "@work-shape/catalyst-asset-schemas";
+
 /** Where a call goes or went (ADR-0031): the called asset, its test target, or nowhere. */
 export const operationTargetSchema = z.enum(OPERATION_TARGETS);
 

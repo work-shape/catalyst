@@ -1,9 +1,13 @@
 import {
   apiOperations,
+  moduleRouteOperation,
   type ApiOperationName,
+  type ModuleRouteContract,
+  type OpenOperationRunStatus,
   type Operation,
   type OperationPathParamName,
-  type OperationRequestHeader
+  type OperationRequestHeader,
+  type OperationRunResource
 } from "@work-shape/catalyst-api-contract";
 import type { z } from "zod";
 import {
@@ -101,7 +105,11 @@ type InputOf<Op extends Operation> = ParamsPart<Op["path"]> &
  * How a call of an operation that may wait for an approval came out. A refusal and a failure
  * are thrown as `ApiError`, as for every operation.
  */
-export type OperationOutcome<Output, Run = unknown> = {
+export type OperationOutcome<
+  Output,
+  Run = unknown,
+  Pending extends OpenOperationRunStatus = "pending_approval"
+> = {
   /** The Operation Run that records the call. */
   operationRunId: string | undefined;
   /** The answer is the recorded one of an earlier call with the same `Idempotency-Key`. */
@@ -109,23 +117,34 @@ export type OperationOutcome<Output, Run = unknown> = {
 } & (
   | { status: "done"; output: Output }
   /**
-   * Nothing ran yet: somebody decides it, an approver or, for a run `pending_confirmation`, the
-   * caller in their Inbox. `location` is where the run is read again.
+   * The call has not ended. `pending_approval` and `pending_confirmation` wait for somebody's
+   * decision and have changed nothing yet. `running` has started and may have changed something
+   * already: do not send it again, read the run at `location` until it ends.
    */
-  | { status: "pending_approval"; run: Run; location: string | undefined }
+  | { status: Pending; run: Run; location: string | undefined }
 );
 
+/** What a call that has not ended says to a caller that asked for its output. */
+const OPEN_CALL_MESSAGES: Record<OpenOperationRunStatus, string> = {
+  pending_approval: "The call waits for an approval and has changed nothing yet",
+  pending_confirmation: "The call waits for a confirmation and has changed nothing yet",
+  running:
+    "The call is still running and may have changed something already. Do not send it again; read its run"
+};
+
 /**
- * The output of a call that ran. A call that waits for somebody else's approval changed
- * nothing yet, so it throws with `heldMessage`: for a caller that has no way to show a call
- * that waits.
+ * The output of a call that ended, for a caller that has no way to show one that has not: that
+ * one throws. `heldMessage` words a call that waits for a decision and has changed nothing yet.
+ * A call that is still running always says so itself, because sending it again could do the work
+ * twice.
  */
 export function completedOutput<Output>(
-  outcome: OperationOutcome<Output>,
-  heldMessage = "The call waits for an approval and has changed nothing yet"
+  outcome: OperationOutcome<Output, unknown, OpenOperationRunStatus>,
+  heldMessage?: string
 ): Output {
   if (outcome.status === "done") return outcome.output;
-  throw new Error(heldMessage);
+  const message = OPEN_CALL_MESSAGES[outcome.status];
+  throw new Error(outcome.status === "running" ? message : (heldMessage ?? message));
 }
 
 type OutputOf<Op extends Operation> = Op["response"] extends {
@@ -138,7 +157,15 @@ type OutputOf<Op extends Operation> = Op["response"] extends {
       Promise<undefined>
     : Op["response"] extends { schema: infer Schema extends z.ZodType }
       ? Op extends { accepted: infer Accepted extends z.ZodType }
-        ? Promise<OperationOutcome<z.output<Schema>, z.output<Accepted>>>
+        ? Promise<
+            OperationOutcome<
+              z.output<Schema>,
+              z.output<Accepted>,
+              Op["id"] extends "operations.call_module"
+                ? OpenOperationRunStatus
+                : "pending_approval"
+            >
+          >
         : Op extends { deferred: true }
           ? // Undefined: the call was accepted and its work finishes by itself.
             Promise<z.output<Schema> | undefined>
@@ -179,8 +206,45 @@ type OperationMethods<Operations extends OperationCatalog> = MethodTree<
   keyof Operations & string
 >;
 
+interface ModuleRouteRequest<Input> {
+  workspaceId: string;
+  input: Input;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+/** The part of a module's Operation the page shares with the capability. */
+export interface ModuleOperationContract<Input = unknown, Output = unknown> {
+  /** The full name, such as `orders.save`. */
+  readonly name: string;
+  readonly input: z.ZodType<unknown, Input>;
+  readonly output: z.ZodType<Output>;
+}
+
+interface ModuleOperationRequest<Input> {
+  /** Absent for an Operation of the whole instance. */
+  workspaceId?: string;
+  input: Input;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
 /** The client of the given operations: one method each, and what every client has. */
 export type ApiClientFor<Operations extends OperationCatalog> = OperationMethods<Operations> & {
+  /** Call an instance module with this client's session, locale and cancellation signal. */
+  callModuleRoute<Input, Output>(
+    contract: ModuleRouteContract<Input, Output>,
+    request: ModuleRouteRequest<NoInfer<Input>>
+  ): Promise<Output>;
+  /**
+   * Call an Operation of an instance module, and get its output typed. A refusal and a failure
+   * throw. A call that has not ended answers its status and no output: it waits for a decision,
+   * or it is still running. `completedOutput` is for a caller that shows no such call.
+   */
+  callModuleOperation<Input, Output>(
+    contract: ModuleOperationContract<Input, Output>,
+    request: ModuleOperationRequest<NoInfer<Input>>
+  ): Promise<OperationOutcome<Output, OperationRunResource, OpenOperationRunStatus>>;
   /** Whether the browser itself may fetch a file by URL, which only a session cookie allows. */
   browserManagedDownloads: boolean;
   /** The absolute URL of an operation, for a link or an element that loads it itself. */
@@ -216,6 +280,27 @@ export function createApiClientFor<const Operations extends OperationCatalog>(
     throw new Error("The client's methods do not cover the operation catalog");
   }
   return Object.assign(methods, {
+    async callModuleRoute<Input, Output>(
+      contract: ModuleRouteContract<Input, Output>,
+      { workspaceId, input, idempotencyKey, signal }: ModuleRouteRequest<Input>
+    ) {
+      const { output } = await callOperation(transport, moduleRouteOperation(contract), {
+        body: { workspaceId, input },
+        idempotencyKey,
+        signal
+      });
+      return output;
+    },
+    callModuleOperation<Input, Output>(
+      { name, output }: ModuleOperationContract<Input, Output>,
+      { workspaceId, input, idempotencyKey, signal }: ModuleOperationRequest<Input>
+    ) {
+      return callOperation(
+        transport,
+        { ...apiOperations["operations.call_module"], response: { kind: "json", schema: output } },
+        { body: { name, workspaceId, input }, idempotencyKey, signal }
+      );
+    },
     browserManagedDownloads: transport.browserManagedDownloads,
     urlFor: (name: keyof Operations & string, input: Pick<OperationRequest, "params" | "query">) =>
       transport.urlFor(operationOf(operations, name), input)
@@ -293,6 +378,23 @@ function hasEveryOperation<Operations extends OperationCatalog>(
   });
 }
 
+function callOperation<Output>(
+  transport: ApiTransport,
+  operation: ReturnType<typeof moduleRouteOperation<Output>>,
+  request: OperationRequest
+): Promise<{ output: Output }>;
+function callOperation<Output>(
+  transport: ApiTransport,
+  operation: Omit<Catalog["operations.call_module"], "response"> & {
+    response: { kind: "json"; schema: z.ZodType<Output> };
+  },
+  request: OperationRequest
+): Promise<OperationOutcome<Output, OperationRunResource, OpenOperationRunStatus>>;
+function callOperation(
+  transport: ApiTransport,
+  operation: Operation,
+  request: OperationRequest
+): AsyncIterable<unknown> | Promise<unknown>;
 function callOperation(
   transport: ApiTransport,
   operation: Operation,
@@ -327,18 +429,26 @@ function callOperation(
         operationRunId: answer.headers.get("operation-run-id") ?? undefined,
         replayed: answer.headers.get("idempotent-replayed") === "true"
       };
-      return answer.status === 202
-        ? {
-            ...outcome,
-            status: "pending_approval",
-            run: parseJson(transport, text, accepted, answer.status),
-            location: answer.headers.get("location") ?? undefined
-          }
-        : {
-            ...outcome,
-            status: "done",
-            output: parseJson(transport, text, response.schema, answer.status)
-          };
+      if (answer.status === 202) {
+        const run = parseJson(transport, text, accepted, answer.status);
+        return {
+          ...outcome,
+          status:
+            operation.id === "operations.call_module" &&
+            run &&
+            typeof run === "object" &&
+            "status" in run
+              ? run.status
+              : "pending_approval",
+          run,
+          location: answer.headers.get("location") ?? undefined
+        };
+      }
+      return {
+        ...outcome,
+        status: "done",
+        output: parseJson(transport, text, response.schema, answer.status)
+      };
     } catch (error) {
       throw describeResponse(error, answer, transport.urlFor(operation, request), text);
     }

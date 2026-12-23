@@ -1,4 +1,5 @@
 import {
+  ASSET_OWNER_KINDS,
   callableOperationsPageSchema,
   OPERATION_CONFIRMATION_DECISIONS,
   OPERATION_EFFECTS,
@@ -36,7 +37,60 @@ const decideOperationRunResponseSchema = z.object({
   })
 });
 
+const moduleWorkspace = z.string().min(1).optional();
+
 export const operationRunOperations = {
+  "operations.list_module": defineRegisteredOperation({
+    id: "operations.list_module",
+    method: "GET",
+    path: "/api/v1/operations/modules",
+    summary: "List available business module functions and their input and output schemas",
+    tag: "Operations",
+    auth: "user",
+    scope: "collaboration_workspace:read",
+    personalKeyScope: "module_operations:call",
+    requires: [],
+    effect: "reading",
+    query: z.object({ module: z.string().min(1).optional(), workspaceId: moduleWorkspace }),
+    response: json(
+      z.object({
+        operations: z.array(
+          z.object({
+            module: z.string(),
+            name: z.string(),
+            title: z.string(),
+            description: z.string(),
+            effect: z.enum(OPERATION_EFFECTS),
+            scope: z.enum(ASSET_OWNER_KINDS),
+            inputSchema: z.record(z.string(), z.unknown()),
+            outputSchema: z.record(z.string(), z.unknown())
+          })
+        )
+      })
+    ),
+    errors: [],
+    rateClass: "read"
+  }),
+  "operations.call_module": defineRegisteredOperation({
+    id: "operations.call_module",
+    method: "POST",
+    path: "/api/v1/operations/modules/call",
+    summary: "Call a business module function with its own input",
+    tag: "Operations",
+    auth: "user",
+    scope: "collaboration_workspace:read",
+    personalKeyScope: "module_operations:call",
+    requires: [],
+    effect: "changing",
+    body: z.object({
+      name: z.string().min(1),
+      input: z.unknown().nonoptional(),
+      workspaceId: moduleWorkspace
+    }),
+    response: json(z.unknown()),
+    errors: ["NOT_FOUND", "CONFLICT"],
+    rateClass: "write"
+  }),
   "operations.get_run": defineOperation({
     id: "operations.get_run",
     method: "GET",

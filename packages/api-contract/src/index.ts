@@ -1,5 +1,6 @@
 export * from "./app-bridge";
 export * from "./contract-diff";
+export * from "./module-route";
 export * from "./openapi";
 export * from "./operations";
 export * from "./operations/define-operation";

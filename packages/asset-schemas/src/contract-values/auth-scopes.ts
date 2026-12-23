@@ -64,7 +64,8 @@ export const FIRST_PARTY_AUTH_SCOPES = [
   // what the next message takes, and reading back the conversations that key created. Only a
   // personal key's call is asked for it, through the operation's `personalKeyScope`;
   // `conversation:*` and `run:*` stay off every key.
-  "conversation_runs:start"
+  "conversation_runs:start",
+  "module_operations:call"
 ] as const;
 
 export type ChatSessionAuthScope = (typeof CHAT_SESSION_AUTH_SCOPES)[number];

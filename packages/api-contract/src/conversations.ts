@@ -35,6 +35,19 @@ import { chatInputCheckSchema, guardrailAnswerRefSchema } from "./guardrail-answ
 import { projectFileChangeSchema } from "./projects";
 import { localeCodeSchema, timestampSchema } from "./shared";
 
+/** An opaque pointer. The server alone resolves it under the reader's rights. */
+export const conversationRecordRefSchema = z
+  .object({
+    module: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]+$/u)
+      .max(64),
+    type: z.string().min(1).max(64),
+    id: z.string().min(1).max(256)
+  })
+  .strict();
+export type ConversationRecordRef = z.infer<typeof conversationRecordRefSchema>;
+
 export const conversationVisibilitySchema = z.enum(CONVERSATION_VISIBILITIES);
 
 /**
@@ -81,6 +94,10 @@ export const conversationSchema = z.object({
   deletedAt: timestampSchema.optional(),
   /** The asset the conversation is about. Missing on a conversation about none. */
   subject: conversationSubjectSchema.optional(),
+  recordRef: conversationRecordRefSchema.optional(),
+  /** Resolved for this reader and response only. */
+  recordTitle: z.string().optional(),
+  recordPage: z.string().optional(),
   /** `instance`: its first saves create agents, skills and guardrails for the instance. */
   creationTarget: conversationCreationTargetSchema.optional(),
   /** The project of its workspace it is in; its readers are the project's audience. */
@@ -627,6 +644,8 @@ export const artifactPreviewResponseSchema = z.discriminatedUnion("status", [
 export type ArtifactPreviewResponse = z.infer<typeof artifactPreviewResponseSchema>;
 
 export const createConversationRequestSchema = z.object({
+  /** Set once on a private conversation, independent of the asset subject. */
+  recordRef: conversationRecordRefSchema.optional(),
   /** A build starts privately even in a workspace with shared conversations by default. */
   visibility: z.literal("private").optional(),
   title: z.string().min(1).optional(),

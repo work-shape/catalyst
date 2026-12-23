@@ -192,7 +192,9 @@ type SecuritySchemeName = keyof typeof SECURITY_SCHEMES;
 function createSecurity(operation: Operation): OpenApiOperation["security"] {
   const schemes: readonly SecuritySchemeName[] =
     operation.auth === "user"
-      ? ["sessionCookie", "sessionToken"]
+      ? operation.personalKeyScope === "module_operations:call"
+        ? ["sessionCookie"]
+        : ["sessionCookie", "sessionToken"]
       : operation.auth === "principal"
         ? ["sessionCookie", "sessionToken", "accessToken"]
         : operation.auth === "serverCredential"

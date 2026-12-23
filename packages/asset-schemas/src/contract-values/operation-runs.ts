@@ -1,7 +1,9 @@
+export const WAITING_OPERATION_RUN_STATUSES = ["pending_confirmation", "pending_approval"] as const;
+export const OPEN_OPERATION_RUN_STATUSES = ["running", ...WAITING_OPERATION_RUN_STATUSES] as const;
+export type OpenOperationRunStatus = (typeof OPEN_OPERATION_RUN_STATUSES)[number];
+
 export const OPERATION_RUN_STATUSES = [
-  "running",
-  "pending_confirmation",
-  "pending_approval",
+  ...OPEN_OPERATION_RUN_STATUSES,
   "done",
   "failed",
   "denied",
@@ -46,8 +48,3 @@ export const OPERATION_DENIAL_REASONS = [
   // An owner-bound right of a person's own MCP server, and the caller is not its owner (PMCP).
   "not_owner"
 ] as const;
-
-export const WAITING_OPERATION_RUN_STATUSES = [
-  "pending_confirmation",
-  "pending_approval"
-] as const satisfies readonly OperationRunStatus[];

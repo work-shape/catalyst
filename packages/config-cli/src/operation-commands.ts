@@ -329,6 +329,17 @@ export async function printCall(
 ): Promise<number> {
   const render = format ?? ((value: unknown) => JSON.stringify(value, null, 2));
   if (isRecord(result) && operation.accepted) {
+    if (
+      operation.id === "operations.call_module" &&
+      result.status !== "done" &&
+      isRecord(result.run)
+    ) {
+      const { id, status } = result.run;
+      const follow = `catalyst operation show ${String(id)}`;
+      if (format === undefined) writeOutput(options, render({ status, run: result.run, follow }));
+      else writeError(options, `${String(status)}. Follow the run with '${follow}'.`);
+      return 3;
+    }
     if (result.status === "pending_approval") {
       if (format === undefined) {
         writeOutput(options, render({ status: result.status, run: result.run }));

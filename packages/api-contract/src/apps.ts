@@ -280,7 +280,9 @@ export const pendingPreviewCapturesSchema = z
 
 /** What each action of the shown manifest would come to for the caller now. */
 export const appSessionContextSchema = z.object({
-  can: z.record(z.string(), appActionPermissionSchema)
+  can: z.record(z.string(), appActionPermissionSchema),
+  /** A refusal of the entire revision, without naming any dependency. */
+  reason: z.literal("reach_person_only").optional()
 });
 
 /**

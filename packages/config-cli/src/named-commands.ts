@@ -47,6 +47,7 @@ interface NamedCommand {
 
 /** Every flag that fills a query. A command takes only the ones it names in `queryFlags`. */
 const QUERY_FLAG_OPTIONS = {
+  module: { type: "string" },
   table: { type: "string" },
   limit: { type: "string" },
   after: { type: "string" },
@@ -275,6 +276,17 @@ const commands: Readonly<Record<string, NamedCommand>> = {
       "jobs list [--kind <kind>] [--status <status[,status]>] [--limit <n>] [--cursor <cursor>]",
     queryFlags: { ...PAGE_FLAGS, kind: "kind", status: "status" },
     onePage: true
+  },
+  "operation list": {
+    operation: apiOperations["operations.list_module"],
+    usage: "operation list [--module <name>] [--workspace <id>]",
+    queryFlags: { module: "module", workspace: "workspaceId" }
+  },
+  "operation call": {
+    operation: apiOperations["operations.call_module"],
+    usage: "operation call <name> [--workspace <id>] [--from <file|->]",
+    from: true,
+    fromShape: "Supply the function input as JSON with --from <file|->."
   },
   "operation runs": {
     operation: apiOperations["operations.list_runs"],
@@ -525,7 +537,8 @@ export async function runNamedCommand(
       return 0;
     }
     const [name, second] = positionals;
-    const count = (command.param ? 1 : 0) + (command.secondParam ? 1 : 0);
+    const moduleCall = command.operation.id === "operations.call_module";
+    const count = (command.param || moduleCall ? 1 : 0) + (command.secondParam ? 1 : 0);
     if (
       (command.optionalName ? positionals.length > 1 : positionals.length !== count) ||
       (name !== undefined && name === "") ||
@@ -534,7 +547,10 @@ export async function runNamedCommand(
       (!command.sql && values.sql !== undefined) ||
       (values.sql !== undefined && values.from !== undefined) ||
       QUERY_FLAGS.some(
-        (flag) => values[flag] !== undefined && !Object.hasOwn(command.queryFlags ?? {}, flag)
+        (flag) =>
+          values[flag] !== undefined &&
+          !(moduleCall && flag === "workspace") &&
+          !Object.hasOwn(command.queryFlags ?? {}, flag)
       ) ||
       (command.requiredFlags ?? []).some((flag) => !values[flag]) ||
       BODY_FLAGS.some(
@@ -566,9 +582,11 @@ export async function runNamedCommand(
         // This is the operation's request body, not the generic call envelope. A flag sets its
         // field over the file's.
         body = command.operation.body?.parse(
-          Object.keys(flagged).length === 0
-            ? input
-            : { ...(isRecord(input) ? input : {}), ...flagged }
+          moduleCall
+            ? { name, input, workspaceId: values.workspace }
+            : Object.keys(flagged).length === 0
+              ? input
+              : { ...(isRecord(input) ? input : {}), ...flagged }
         );
       } catch {
         throw new UsageError(command.fromShape ?? `Usage: catalyst ${command.usage}`);
@@ -634,9 +652,18 @@ export async function runNamedCommand(
     );
   } catch (error) {
     const converted = toConfigApiError(error);
+    const message =
+      converted instanceof ConfigApiError
+        ? formatRefusal(converted)
+        : formatCommandError(converted);
+    const hidden =
+      argv[0] === "operation" &&
+      argv[1] === "call" &&
+      converted instanceof ConfigApiError &&
+      converted.status === 404;
     writeError(
       base,
-      converted instanceof ConfigApiError ? formatRefusal(converted) : formatCommandError(converted)
+      hidden ? `${message}\nRun 'catalyst operation list' again with the same workspace.` : message
     );
     return error instanceof UsageError ? 2 : 1;
   }
@@ -653,6 +680,10 @@ rows, query and insert and knowledge-base query need the key's use level (Verwen
 data_store.execute (rows, query), data_store.insert (insert) or knowledge_base.use (knowledge-base
 query), as well as data_store.read for rows and query. Each is limited to the workspace and
 asset the key's scope names. A refusal names what the key lacks.
+operation list and operation call need Business module functions in Settings > API keys.
+Use --workspace for workspace functions. Supply the function input as JSON, default {}.
+Follow a waiting call with catalyst operation show <run-id>.
+
 usage show and breakdown, audit events and activities, jobs summary and list, operation runs,
 modules list and infrastructure show read the instance and need the key's read-only instance
 level: the key names usage.view (usage), audit.view (audit), or system.view (jobs, operation
